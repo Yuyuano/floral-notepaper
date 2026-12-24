@@ -270,6 +270,11 @@ input::placeholder {
   color: var(--color-ink-ghost);
 }
 
+/* 编辑器字体：默认 / 内置宋体 / 用户导入字体，由 --editor-font-family 控制 */
+.editor-font {
+  font-family: var(--editor-font-family, var(--font-body));
+}
+
 .markdown-selectable,
 .markdown-selectable * {
   -webkit-user-select: text;
@@ -288,6 +293,67 @@ input::placeholder {
 .markdown-selectable svg {
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* 代码块悬浮工具栏（语言 · 复制 · 折叠）与行号 */
+.md-code-toolbar {
+  position: absolute;
+  top: 0.4em;
+  right: 0.75em;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  z-index: 2;
+  user-select: none;
+}
+.md-code-lang {
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  color: var(--color-ink-faint);
+  letter-spacing: 0.04em;
+}
+.md-code-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  background: transparent;
+  color: var(--color-ink-ghost);
+  cursor: pointer;
+  border-radius: 4px;
+  opacity: 0.65;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.md-code-btn:hover {
+  opacity: 1;
+  color: var(--color-ink-soft);
+  background: color-mix(in srgb, var(--color-paper-deep) 55%, transparent);
+}
+.md-code-btn.is-copied {
+  color: var(--color-bamboo);
+  opacity: 1;
+}
+.md-code-line {
+  display: flex;
+}
+.md-code-line-number {
+  flex: 0 0 auto;
+  width: 2.2em;
+  margin-right: 1em;
+  text-align: right;
+  color: var(--color-ink-ghost);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.md-code-line-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: inherit;
+  overflow-wrap: inherit;
 }
 
 /* Noise texture overlay for paper feel */

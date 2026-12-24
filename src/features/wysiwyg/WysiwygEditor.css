@@ -1,0 +1,229 @@
+/* Milkdown Crepe 主题变量映射到花笺的纸张配色，随浅色/深色主题自动切换 */
+.wysiwyg-editor .milkdown {
+  --crepe-color-background: transparent;
+  --crepe-color-on-background: var(--color-ink-soft);
+  --crepe-color-surface: var(--color-cloud);
+  --crepe-color-surface-low: var(--color-paper-warm);
+  --crepe-color-on-surface: var(--color-ink);
+  --crepe-color-on-surface-variant: var(--color-ink-soft);
+  --crepe-color-outline: var(--color-ink-faint);
+  --crepe-color-primary: var(--color-bamboo);
+  --crepe-color-secondary: var(--color-bamboo-mist);
+  --crepe-color-on-secondary: var(--color-bamboo);
+  --crepe-color-inverse: var(--color-ink);
+  --crepe-color-on-inverse: var(--color-cloud);
+  --crepe-color-inline-code: var(--color-bamboo);
+  --crepe-color-error: #ef4444;
+  --crepe-color-hover: var(--color-paper-warm);
+  --crepe-color-selected: color-mix(in srgb, var(--color-bamboo) 18%, transparent);
+  --crepe-color-inline-area: var(--color-paper-warm);
+  --crepe-color-diff-added: #2d5a3d;
+  --crepe-color-diff-added-bg: rgba(45, 90, 61, 0.12);
+  --crepe-color-diff-added-text: #2d5a3d;
+  --crepe-color-diff-removed: #b4503f;
+  --crepe-color-diff-removed-bg: rgba(180, 80, 63, 0.12);
+  --crepe-color-diff-removed-text: #b4503f;
+  --crepe-font-default: var(--editor-font-family, var(--font-body));
+  --crepe-font-title: var(--font-display);
+  --crepe-font-code: var(--font-mono);
+  --crepe-shadow-1: 0 4px 16px var(--color-shadow-deep), 0 1px 3px var(--color-shadow);
+  --crepe-shadow-2: 0 8px 24px var(--color-shadow-deep), 0 2px 6px var(--color-shadow);
+  --crepe-z-index-floating: 30;
+
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: transparent;
+  color: var(--color-ink-soft);
+  font-family: var(--crepe-font-default);
+  font-size: inherit;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror {
+  flex: 1;
+  min-height: 100%;
+  padding: 2px 0 32px;
+  outline: none;
+  color: var(--color-ink-soft);
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.9;
+  caret-color: var(--color-ink-soft);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror > *:first-child {
+  margin-top: 0;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror h1,
+.wysiwyg-editor .milkdown .ProseMirror h2,
+.wysiwyg-editor .milkdown .ProseMirror h3,
+.wysiwyg-editor .milkdown .ProseMirror h4,
+.wysiwyg-editor .milkdown .ProseMirror h5,
+.wysiwyg-editor .milkdown .ProseMirror h6 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--color-ink);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror h1 {
+  font-size: 1.57em;
+  margin: 1.5em 0 0.9em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror h2 {
+  font-size: 1.21em;
+  margin: 1.7em 0 0.8em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror h3 {
+  font-size: 1.07em;
+  margin: 1.4em 0 0.6em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror h4,
+.wysiwyg-editor .milkdown .ProseMirror h5,
+.wysiwyg-editor .milkdown .ProseMirror h6 {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 1.2em 0 0.5em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror p {
+  margin: 0.35em 0;
+  line-height: 1.9;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror strong {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror em {
+  color: var(--color-bamboo-light);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror blockquote {
+  margin: 0.75rem 0;
+  padding-left: 1rem;
+  border-left: 2px solid color-mix(in srgb, var(--color-bamboo) 40%, transparent);
+  color: color-mix(in srgb, var(--color-ink-soft) 80%, transparent);
+  font-style: italic;
+  line-height: 1.9;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror hr {
+  margin: 1.5rem 0;
+  height: 1px;
+  border: none;
+  background: linear-gradient(to right, transparent, var(--color-paper-deep), transparent);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--color-paper-warm);
+  color: var(--color-bamboo);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror pre code,
+.wysiwyg-editor .milkdown .milkdown-code-block code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror a {
+  color: var(--color-bamboo);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror a:hover {
+  color: var(--color-bamboo-light);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.wysiwyg-editor .milkdown .ProseMirror table {
+  width: 100%;
+  margin: 0.75rem 0;
+  border-collapse: collapse;
+  font-size: 0.93em;
+}
+
+.wysiwyg-editor .milkdown .milkdown-table-block {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+}
+
+.wysiwyg-editor .milkdown .milkdown-table-block th,
+.wysiwyg-editor .milkdown .ProseMirror th {
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-paper-deep) 80%, transparent);
+  background: color-mix(in srgb, var(--color-paper-warm) 50%, transparent);
+  color: var(--color-ink);
+  font-size: 0.85em;
+  font-weight: 600;
+  text-align: left;
+}
+
+.wysiwyg-editor .milkdown .milkdown-table-block td,
+.wysiwyg-editor .milkdown .ProseMirror td {
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-paper-deep) 70%, transparent);
+  color: var(--color-ink-soft);
+}
+
+.wysiwyg-editor .milkdown .milkdown-code-block {
+  margin: 0.75rem 0;
+  padding: 8px 16px 16px;
+  border: 1px solid color-mix(in srgb, var(--color-paper-deep) 60%, transparent);
+  border-radius: 10px;
+  background: var(--color-paper-warm);
+}
+
+.wysiwyg-editor .milkdown .crepe-placeholder::before {
+  color: color-mix(in srgb, var(--color-ink) 35%, transparent);
+}
+
+.wysiwyg-editor .milkdown .ProseMirror ::selection {
+  background: color-mix(in srgb, var(--color-bamboo) 20%, transparent);
+}
+
+.wysiwyg-editor .milkdown span[data-type="math_inline"] {
+  color: var(--color-ink-soft);
+}
+
+.wysiwyg-editor .milkdown .katex {
+  color: var(--color-ink-soft);
+  font-size: 1.1em;
+}
+
+.wysiwyg-editor .milkdown .katex .mop {
+  color: var(--color-bamboo);
+}
+
+:root[data-theme="dark"] .wysiwyg-editor .milkdown .katex .mop {
+  color: var(--color-ink-soft);
+}
+
+.wysiwyg-editor .milkdown .milkdown-code-block .cm-gutters {
+  background: transparent;
+  border: none;
+  color: var(--color-ink-ghost);
+}
+
+.wysiwyg-editor .milkdown .milkdown-code-block .cm-lineNumbers .cm-gutterElement {
+  color: var(--color-ink-ghost);
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}

@@ -8,14 +8,23 @@ import {
   Suspense,
   lazy,
 } from "react";
-import type { MouseEvent } from "react";
+import type { FocusEvent, MouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { exportMarkdownNote, importMarkdownNote } from "../features/importExport/api";
 import { MarkdownPreviewLazy as MarkdownPreview } from "../features/markdown/MarkdownPreviewLazy";
+import {
+  WysiwygEditorLazy as WysiwygEditor,
+  type WysiwygEditorHandle,
+} from "../features/wysiwyg/WysiwygEditorLazy";
 import { showToast } from "./Toast";
+import { AiOptimizeControl } from "./AiOptimizeControl";
+import { AiClassifyDialog } from "./AiClassifyDialog";
+import { AI_CONFIG_SECTION_ID } from "./AiConfigSection";
+import { searchNotes, searchTerms, splitHighlight, type SearchHit } from "../features/notes/search";
 import {
   createScrollSyncMap,
   interpolateScrollOffset,
@@ -66,8 +75,15 @@ import {
   updateNote,
 } from "../features/notes/api";
 import { cleanUnusedImages, saveImageFromPath } from "../features/images/api";
-import { useImagePaste, insertTextAtCursor } from "../features/images/useImagePaste";
+import {
+  useImagePaste,
+  insertTextAtCursor,
+  processImageFile,
+} from "../features/images/useImagePaste";
 import { useImageBaseDir } from "../features/images/useImageBaseDir";
+import { normalizeContentForSaveWithSelection } from "../features/editor/contentNormalization";
+import { clampEditorFontSize, useCtrlWheelZoom } from "../features/editor/editorZoom";
+import { useSmoothCaret } from "../features/editor/useSmoothCaret";
 import type { ExternalFile, Note, NoteMetadata } from "../features/notes/types";
 import {
   countNoteChars,
@@ -79,6 +95,13 @@ import {
   metadataFromNote,
 } from "../features/notes/noteUtils";
 import type { CategoryGroup } from "../features/notes/noteUtils";
+import {
+  loadCategoryOrder,
+  moveCategory,
+  renameInOrder,
+  saveCategoryOrder,
+} from "../features/notes/categoryOrder";
+import { runAutoCleanupIfDue } from "../features/ai/snapshots";
 import {
   getNoteContextMenuItems,
   type NoteContextMenuAction,
@@ -378,6 +401,42 @@ export function MainWindow({
   const [noteTransitionKey, setNoteTransitionKey] = useState(0);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteExiting, setDeleteExiting] = useState(false);
+  // 删除确认以浮层形式出现在垃圾桶按钮下方
+  const [deleteAnchor, setDeleteAnchor] = useState<DOMRect | null>(null);
+  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const deletePopoverRef = useRef<HTMLDivElement>(null);
+  const openDeleteConfirm = useCallback(() => {
+    setDeleteAnchor(deleteButtonRef.current?.getBoundingClientRect() ?? null);
+    setDeleteConfirm(true);
+  }, []);
+  const closeDeleteConfirm = useCallback(() => {
+    setDeleteExiting(true);
+    setTimeout(() => {
+      setDeleteExiting(false);
+      setDeleteConfirm(false);
+    }, 150);
+  }, []);
+  useEffect(() => {
+    if (!deleteConfirm) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target as Node;
+      if (deletePopoverRef.current?.contains(target)) return;
+      if (deleteButtonRef.current?.contains(target)) return;
+      closeDeleteConfirm();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeDeleteConfirm();
+    };
+    const onResize = () => setDeleteConfirm(false);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [deleteConfirm, closeDeleteConfirm]);
   const [pinnedTileIds, setPinnedTileIds] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<string[]>([]);
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(new Set());
@@ -407,6 +466,8 @@ export function MainWindow({
   const { popupRef: categoryMenuRef, popupPosition: categoryMenuPosition } =
     useViewportPopupPosition(categoryMenu, categoryMenuConfirmDelete);
   const contentRef = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const wysiwygHandleRef = useRef<WysiwygEditorHandle | null>(null);
   const windowLabelRef = useRef("main");
   const previewScrollRef = useRef<HTMLDivElement>(null);
   const scrollMaps = useRef<{
@@ -437,6 +498,8 @@ export function MainWindow({
   contentValueRef.current = content;
   const titleValueRef = useRef(title);
   titleValueRef.current = title;
+  const settingsConfigRef = useRef(settingsConfig);
+  settingsConfigRef.current = settingsConfig;
   const notesRef = useRef(notes);
   notesRef.current = notes;
   const externalFilesRef = useRef(externalFiles);
@@ -560,6 +623,10 @@ export function MainWindow({
         value: "preview" as ViewMode,
         label: t("settings.defaultView.preview", { defaultValue: "预览" }),
       },
+      {
+        value: "wysiwyg" as ViewMode,
+        label: t("settings.defaultView.wysiwyg", { defaultValue: "所见即所得" }),
+      },
     ],
     [t],
   );
@@ -587,12 +654,86 @@ export function MainWindow({
     setAboutUpdateReminder((current) => dismissAboutUpdateReminderText(current));
   }, []);
 
-  const filteredNotes = useMemo(() => filterNotes(notes, searchQuery), [notes, searchQuery]);
+  // 全文检索：后端匹配标题 / 分类 / 完整正文；结果返回前先用本地（标题 + 摘要）过滤兜底
+  const [searchResult, setSearchResult] = useState<{ query: string; hits: SearchHit[] } | null>(
+    null,
+  );
+  const [classifyOpen, setClassifyOpen] = useState(false);
+  const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery !== "";
+  const highlightTerms = useMemo(() => searchTerms(trimmedQuery), [trimmedQuery]);
+
+  useEffect(() => {
+    if (!trimmedQuery) {
+      setSearchResult(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      searchNotes(trimmedQuery)
+        .then((hits) => {
+          if (!cancelled) setSearchResult({ query: trimmedQuery, hits });
+        })
+        .catch(() => {
+          if (!cancelled) setSearchResult(null);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // notes 变化（保存 / 移动）后重新检索，保证结果与磁盘一致
+  }, [trimmedQuery, notes]);
+
+  const searchHits = searchResult && searchResult.query === trimmedQuery ? searchResult.hits : null;
+  const snippetById = useMemo(
+    () => new Map((searchHits ?? []).map((hit) => [hit.id, hit.snippet])),
+    [searchHits],
+  );
+
+  const filteredNotes = useMemo(() => {
+    if (!isSearching) return notes;
+    if (!searchHits) return filterNotes(notes, trimmedQuery);
+    const byId = new Map(notes.map((note) => [note.id, note]));
+    return searchHits
+      .map((hit) => byId.get(hit.id))
+      .filter((note): note is NoteMetadata => note !== undefined);
+  }, [isSearching, notes, searchHits, trimmedQuery]);
+
+  // AI 优化历史自动清理：启动时检查一次，之后每 6 小时检查
+  useEffect(() => {
+    runAutoCleanupIfDue();
+    const timer = window.setInterval(() => runAutoCleanupIfDue(), 6 * 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // 用户拖动排好的文件夹顺序
+  const [categoryOrder, setCategoryOrder] = useState<string[]>(loadCategoryOrder);
+  const updateCategoryOrder = useCallback((next: string[]) => {
+    setCategoryOrder(next);
+    saveCategoryOrder(next);
+  }, []);
 
   const categoryGroups = useMemo(
-    () => groupNotesByCategory(filteredNotes, categories),
-    [filteredNotes, categories],
+    // 搜索时只显示有命中的分类
+    () => groupNotesByCategory(filteredNotes, isSearching ? [] : categories, categoryOrder),
+    [filteredNotes, categories, isSearching, categoryOrder],
   );
+  const categoryGroupsRef = useRef(categoryGroups);
+  categoryGroupsRef.current = categoryGroups;
+
+  const renderHighlighted = (text: string) =>
+    highlightTerms.length === 0
+      ? text
+      : splitHighlight(text, highlightTerms).map((part, index) =>
+          part.match ? (
+            <mark key={index} className="bg-amber-400/35 text-ink rounded-[2px] px-px">
+              {part.text}
+            </mark>
+          ) : (
+            <span key={index}>{part.text}</span>
+          ),
+        );
 
   // 打字时输入框优先响应：预览渲染与字数/字节统计使用延迟值，
   // 连续输入期间 React 会自动合并这些重计算，停顿时再追上
@@ -1141,28 +1282,67 @@ export function MainWindow({
         setSaveState(state);
       };
 
+      const config = settingsConfigRef.current;
+      const textarea = contentRef.current;
+      const selectionStart =
+        textarea && contentValueRef.current === contentSnapshot
+          ? textarea.selectionStart
+          : contentSnapshot.length;
+      const selectionEnd =
+        textarea && contentValueRef.current === contentSnapshot
+          ? textarea.selectionEnd
+          : contentSnapshot.length;
+      const normalized = normalizeContentForSaveWithSelection(
+        contentSnapshot,
+        selectionStart,
+        selectionEnd,
+        {
+          trimTrailingWhitespace: config?.trimTrailingWhitespace ?? true,
+          insertFinalNewline: config?.insertFinalNewline ?? true,
+        },
+      );
+      const contentToSave = normalized.content;
+      const syncNormalizedContent = () => {
+        if (!normalized.changed || !stillCurrent() || contentValueRef.current !== contentSnapshot) {
+          return;
+        }
+        contentValueRef.current = contentToSave;
+        setContent(contentToSave);
+        window.requestAnimationFrame(() => {
+          const currentTextarea = contentRef.current;
+          if (!currentTextarea || selectedIdRef.current !== id) return;
+          if (contentValueRef.current !== contentToSave) return;
+          currentTextarea.setSelectionRange(
+            Math.min(normalized.selectionStart, contentToSave.length),
+            Math.min(normalized.selectionEnd, contentToSave.length),
+          );
+        });
+      };
+
       const externalFile = externalFilesRef.current.find((file) => file.id === id) ?? null;
 
       settleSaveState("saving");
       try {
         if (externalFile) {
-          await saveExternalFile(externalFile.filePath, contentSnapshot);
+          await saveExternalFile(externalFile.filePath, contentToSave);
           lastExternalSaveRef.current = Date.now();
           const mtime = await getFileModifiedTime(externalFile.filePath);
           if (stillCurrent()) {
             externalFileMtimeRef.current = mtime;
           }
-          settleSaveState(contentValueRef.current === contentSnapshot ? "saved" : "dirty");
+          syncNormalizedContent();
+          settleSaveState(contentValueRef.current === contentToSave ? "saved" : "dirty");
         } else {
           const category = notesRef.current.find((note) => note.id === id)?.category ?? "";
           const note = await updateNote(id, {
             title: titleSnapshot,
-            content: contentSnapshot,
+            content: contentToSave,
             category,
           });
           replaceNoteMetadata(note);
+          syncNormalizedContent();
           const contentChanged =
-            contentValueRef.current !== contentSnapshot || titleValueRef.current !== titleSnapshot;
+            contentValueRef.current !== contentToSave || titleValueRef.current !== titleSnapshot;
           settleSaveState(contentChanged ? "dirty" : "saved");
         }
         return true;
@@ -1182,6 +1362,28 @@ export function MainWindow({
       return run;
     },
     [performSave],
+  );
+
+  // 焦点离开编辑器时保存（窗口失焦不触发）：事件循环结束后用 document.hasFocus()
+  // 区分“页面内焦点转移”与“整个窗口失去焦点”。
+  const scheduleFocusChangeSave = useCallback(() => {
+    window.setTimeout(() => {
+      if (!document.hasFocus() || document.visibilityState === "hidden") return;
+      const config = settingsConfigRef.current;
+      if (!config?.autoSaveOnFocusChange || saveStateRef.current !== "dirty") return;
+      void saveCurrentNote();
+    }, 0);
+  }, [saveCurrentNote]);
+
+  const handleEditorBlur = useCallback(
+    (event: FocusEvent<HTMLElement>) => {
+      const nextFocus = event.relatedTarget as Node | null;
+      if (nextFocus && (nextFocus === contentRef.current || nextFocus === titleInputRef.current)) {
+        return;
+      }
+      scheduleFocusChangeSave();
+    },
+    [scheduleFocusChangeSave],
   );
 
   useEffect(() => {
@@ -1364,6 +1566,38 @@ export function MainWindow({
     [persistSettings],
   );
 
+  const editorActive = Boolean(selectedId) && (viewMode === "edit" || viewMode === "split");
+
+  const handleEditorFontZoom = useCallback(
+    (direction: 1 | -1) => {
+      const config = settingsConfigRef.current;
+      if (!config) return;
+      const currentSize = config.fontSize ?? 14;
+      const nextSize = clampEditorFontSize(currentSize + direction);
+      if (nextSize === currentSize) return;
+      const nextConfig = { ...config, fontSize: nextSize };
+      // 连续滚轮事件可能在 React 提交前连续到达，先同步 ref 避免丢失缩放步进
+      settingsConfigRef.current = nextConfig;
+      handleSettingsChange(nextConfig);
+    },
+    [handleSettingsChange],
+  );
+
+  const ctrlWheelZoom = settingsConfig?.ctrlWheelZoom ?? true;
+  useCtrlWheelZoom(contentRef, editorActive, ctrlWheelZoom, handleEditorFontZoom, viewMode);
+
+  const smoothCaretAnimation = settingsConfig?.smoothCaretAnimation ?? true;
+  const smoothCursorBlinking = settingsConfig?.smoothCursorBlinking ?? true;
+  useSmoothCaret(
+    contentRef,
+    content,
+    editorActive,
+    smoothCaretAnimation || smoothCursorBlinking,
+    smoothCaretAnimation,
+    smoothCursorBlinking,
+    `${viewMode}:${settingsConfig?.fontSize ?? 14}:${settingsConfig?.editorFontMode ?? "default"}:${settingsConfig?.customFontPath ?? ""}`,
+  );
+
   const handleCloseSettings = useCallback(() => {
     setSettingsOpen(false);
   }, []);
@@ -1541,6 +1775,165 @@ export function MainWindow({
     }
   };
 
+  // ── 笔记拖动（基于 pointer 事件）──
+  // 窗口开启了 Tauri 的 dragDropEnabled（用于从资源管理器拖入文件），在 Windows 上
+  // 它会拦截网页内的 HTML5 拖放，导致笔记拖不动；因此这里用 pointer 事件自行实现。
+  const [noteDrag, setNoteDrag] = useState<{
+    noteId: string;
+    title: string;
+    fromCategory: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  // 文件夹拖动排序：被拖的文件夹名 + 当前插入位置（显示插入线）
+  const [categoryDrag, setCategoryDrag] = useState<{ name: string; x: number; y: number } | null>(
+    null,
+  );
+  const [categoryDropTarget, setCategoryDropTarget] = useState<{
+    name: string;
+    position: "before" | "after";
+  } | null>(null);
+  const pendingDragRef = useRef<{
+    kind: "note" | "category";
+    id: string;
+    title: string;
+    fromCategory: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+  const moveNoteRef = useRef(handleMoveNote);
+  moveNoteRef.current = handleMoveNote;
+  const reorderCategoryRef = useRef(
+    (dragged: string, target: string, position: "before" | "after") => {
+      const visible = categoryGroupsRef.current.map((g) => g.category).filter(Boolean);
+      updateCategoryOrder(moveCategory(visible, dragged, target, position));
+    },
+  );
+
+  const beginNotePointer = (event: ReactPointerEvent, note: NoteMetadata) => {
+    if (event.button !== 0) return;
+    pendingDragRef.current = {
+      kind: "note",
+      id: note.id,
+      title: getDisplayTitle(note, t),
+      fromCategory: note.category ?? "",
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+    };
+  };
+
+  const beginCategoryPointer = (event: ReactPointerEvent, category: string) => {
+    // 搜索时只显示部分分类，此时排序会丢失隐藏分类的位置，故禁用
+    if (event.button !== 0 || isSearching) return;
+    pendingDragRef.current = {
+      kind: "category",
+      id: category,
+      title: category,
+      fromCategory: category,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+    };
+  };
+
+  /** 拖动结束后紧跟的 click 不应打开笔记 */
+  const consumeDragClick = () => {
+    if (!suppressClickRef.current) return false;
+    suppressClickRef.current = false;
+    return true;
+  };
+
+  useEffect(() => {
+    const dropTargetAt = (x: number, y: number): string | null => {
+      const element = document.elementFromPoint(x, y);
+      const zone = element instanceof Element ? element.closest("[data-drop-category]") : null;
+      return zone ? zone.getAttribute("data-drop-category") : null;
+    };
+    const categorySlotAt = (
+      x: number,
+      y: number,
+    ): { name: string; position: "before" | "after" } | null => {
+      const element = document.elementFromPoint(x, y);
+      const block = element instanceof Element ? element.closest("[data-category-block]") : null;
+      const name = block?.getAttribute("data-category-block");
+      if (!block || !name) return null;
+      const rect = block.getBoundingClientRect();
+      return { name, position: y < rect.top + rect.height / 2 ? "before" : "after" };
+    };
+    const finish = () => {
+      pendingDragRef.current = null;
+      setNoteDrag(null);
+      setCategoryDrag(null);
+      setCategoryDropTarget(null);
+      setDragOverCategory(null);
+      document.body.style.removeProperty("cursor");
+      document.body.style.removeProperty("user-select");
+    };
+    const onMove = (event: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending) return;
+      if (!pending.active) {
+        if (Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY) < 5) return;
+        pending.active = true;
+        document.body.style.cursor = "grabbing";
+        document.body.style.userSelect = "none";
+        window.getSelection()?.removeAllRanges();
+      }
+      if (pending.kind === "category") {
+        setCategoryDrag({ name: pending.id, x: event.clientX, y: event.clientY });
+        const slot = categorySlotAt(event.clientX, event.clientY);
+        setCategoryDropTarget(slot && slot.name !== pending.id ? slot : null);
+        return;
+      }
+      setNoteDrag({
+        noteId: pending.id,
+        title: pending.title,
+        fromCategory: pending.fromCategory,
+        x: event.clientX,
+        y: event.clientY,
+      });
+      setDragOverCategory(dropTargetAt(event.clientX, event.clientY));
+    };
+    const onUp = (event: PointerEvent) => {
+      const pending = pendingDragRef.current;
+      if (!pending) return;
+      if (pending.active) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+        if (pending.kind === "category") {
+          const slot = categorySlotAt(event.clientX, event.clientY);
+          if (slot && slot.name !== pending.id) {
+            reorderCategoryRef.current(pending.id, slot.name, slot.position);
+          }
+        } else {
+          const target = dropTargetAt(event.clientX, event.clientY);
+          if (target !== null && target !== pending.fromCategory) {
+            void moveNoteRef.current(pending.id, target);
+          }
+        }
+      }
+      finish();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && pendingDragRef.current?.active) finish();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", finish);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", finish);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
   const handleCreateCategory = async () => {
     const name = categoryInputValue.trim();
     if (!name) {
@@ -1566,6 +1959,10 @@ export function MainWindow({
 
     try {
       await renameCategory(oldName, newName);
+      // 重命名后保持该分类在自定义顺序中的位置
+      if (categoryOrder.includes(oldName)) {
+        updateCategoryOrder(renameInOrder(categoryOrder, oldName, newName));
+      }
       await refreshNotes();
       setRenamingCategory(null);
       setRenameCategoryValue("");
@@ -1602,6 +1999,55 @@ export function MainWindow({
     if (!selectedId) return;
     saveStateRef.current = "dirty";
     setSaveState("dirty");
+  };
+
+  // AI 优化 / 回档：读取最新内容、整体替换编辑器内容。
+  const getEditorContent = useCallback(() => contentValueRef.current, []);
+  const replaceEditorContent = (next: string) => {
+    const textarea = contentRef.current;
+    if (textarea && !textarea.disabled && textarea.isConnected) {
+      // 走 execCommand 以保留原生撤销栈：Ctrl+Z 可撤销 AI 改动
+      const previousScrollTop = textarea.scrollTop;
+      textarea.focus();
+      textarea.setSelectionRange(0, textarea.value.length);
+      document.execCommand("insertText", false, next);
+      requestAnimationFrame(() => {
+        textarea.setSelectionRange(0, 0);
+        textarea.scrollTop = previousScrollTop;
+      });
+    }
+    contentValueRef.current = next;
+    setContent(next);
+    markDirty();
+  };
+  // 外部文件的标题即文件名，不参与 AI 优化
+  const getEditorTitle = useCallback(
+    () => (isExternalRef.current ? null : titleValueRef.current),
+    [],
+  );
+  const replaceEditorTitle = (next: string) => {
+    if (isExternalRef.current) return;
+    titleValueRef.current = next;
+    setTitle(next);
+    markDirty();
+  };
+
+  // 打开设置并滚动到「AI 配置」
+  const openAiSettings = () => {
+    if (!settingsOpen) void handleOpenSettings();
+    window.setTimeout(() => {
+      document
+        .getElementById(AI_CONFIG_SECTION_ID)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 350);
+  };
+
+  const handleClassifyApplied = async () => {
+    try {
+      await refreshNotes();
+    } catch (error) {
+      showToast(getErrorMessage(error));
+    }
   };
 
   const ensureNoteSaved = useCallback(async (): Promise<string | null> => {
@@ -1653,6 +2099,10 @@ export function MainWindow({
 
   const handleUndo = () => {
     if (!selectedId) return;
+    if (viewMode === "wysiwyg") {
+      wysiwygHandleRef.current?.undo();
+      return;
+    }
     const textarea = contentRef.current;
     if (runEditorCommand(textarea, "undo")) {
       setContent(textarea?.value ?? content);
@@ -1662,12 +2112,40 @@ export function MainWindow({
 
   const handleRedo = () => {
     if (!selectedId) return;
+    if (viewMode === "wysiwyg") {
+      wysiwygHandleRef.current?.redo();
+      return;
+    }
     const textarea = contentRef.current;
     if (runEditorCommand(textarea, "redo")) {
       setContent(textarea?.value ?? content);
       markDirty();
     }
   };
+
+  const handleWysiwygImageUpload = useCallback(
+    async (file: File) => {
+      const noteId = selectedIdRef.current;
+      if (!noteId || isExternalRef.current) {
+        const message = t("errors.imageUploadUnsupported", {
+          defaultValue: "当前文件不支持插入图片",
+        });
+        showToast(message);
+        throw new Error(message);
+      }
+      try {
+        const relativePath = await processImageFile(file, noteId, t);
+        if (!relativePath) {
+          throw new Error(t("errors.imagePasteFailed", { defaultValue: "图片粘贴失败" }));
+        }
+        return relativePath;
+      } catch (error) {
+        showToast(getErrorMessage(error));
+        throw error instanceof Error ? error : new Error(getErrorMessage(error));
+      }
+    },
+    [t],
+  );
 
   const handleOpenNotepad = async () => {
     try {
@@ -2182,7 +2660,9 @@ export function MainWindow({
                     type="text"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
-                    placeholder={t("main.sidebar.searchPlaceholder", { defaultValue: "搜索笔记…" })}
+                    placeholder={t("main.sidebar.fullTextSearchPlaceholder", {
+                      defaultValue: "搜索标题或正文，空格分隔多个关键词",
+                    })}
                     className="flex-1 text-[12px] font-body text-ink placeholder:text-ink-ghost/60 bg-transparent"
                   />
                   {searchQuery && (
@@ -2261,30 +2741,56 @@ export function MainWindow({
                       })}`
                     : ""}
                 </span>
-                <button
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    if (showCategoryInput && categoryInputValue.trim()) {
-                      void handleCreateCategory();
-                      return;
-                    }
-                    setShowCategoryInput(true);
-                  }}
-                  className="text-[10px] text-ink-ghost hover:text-bamboo transition-colors cursor-pointer"
-                  title={t("main.category.new", { defaultValue: "新建分类" })}
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setClassifyOpen(true)}
+                    disabled={notes.length === 0}
+                    className="flex items-center gap-0.5 text-[10.5px] text-bamboo/70 hover:text-bamboo transition-colors cursor-pointer whitespace-nowrap disabled:opacity-30 disabled:cursor-not-allowed"
+                    title={t("ai.classify.buttonTitle", {
+                      defaultValue: "让 AI 根据笔记内容整理分类",
+                    })}
                   >
-                    <path d="M12 5v14M5 12h14" />
-                  </svg>
-                </button>
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" />
+                    </svg>
+                    {t("ai.classify.button", { defaultValue: "AI 整理" })}
+                  </button>
+                  <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (showCategoryInput && categoryInputValue.trim()) {
+                        void handleCreateCategory();
+                        return;
+                      }
+                      setShowCategoryInput(true);
+                    }}
+                    className="text-[10px] text-ink-ghost hover:text-bamboo transition-colors cursor-pointer"
+                    title={t("main.category.new", { defaultValue: "新建分类" })}
+                  >
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    >
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                </div>
               </div>
 
               {showCategoryInput && (
@@ -2308,7 +2814,7 @@ export function MainWindow({
                 </div>
               )}
 
-              <div className="flex-1 overflow-y-auto px-2 pb-2">
+              <div data-smooth-scroll="true" className="flex-1 overflow-y-auto px-2 pb-2">
                 <div className="space-y-0.5">
                   {externalFiles.length > 0 && (
                     <>
@@ -2395,30 +2901,30 @@ export function MainWindow({
                     </>
                   )}
 
+                  {noteDrag && noteDrag.fromCategory !== "" && (
+                    // 拖动已分类的笔记时出现：即使没有未分类笔记，也总能把笔记移出分类
+                    <div
+                      data-drop-category=""
+                      className={`mx-2 mb-1.5 px-3 py-2.5 rounded-lg border border-dashed text-center text-[11px] transition-colors ${
+                        dragOverCategory === ""
+                          ? "border-bamboo/60 bg-bamboo/10 text-bamboo"
+                          : "border-paper-deep/70 text-ink-ghost"
+                      }`}
+                    >
+                      {t("main.category.dropToUncategorized", {
+                        defaultValue: "拖到这里移出分类",
+                      })}
+                    </div>
+                  )}
                   {categoryGroups.map((group: CategoryGroup) => {
                     if (!group.category) {
                       return (
                         <div
                           key="__uncategorized__"
+                          data-drop-category=""
                           className={`rounded-lg transition-all duration-200 ${
                             dragOverCategory === "" ? "bg-bamboo/10 ring-1 ring-bamboo/20" : ""
                           }`}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = "move";
-                            setDragOverCategory("");
-                          }}
-                          onDragLeave={(e) => {
-                            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                              setDragOverCategory(null);
-                            }
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            setDragOverCategory(null);
-                            const noteId = e.dataTransfer.getData("text/plain");
-                            if (noteId) void handleMoveNote(noteId, "");
-                          }}
                         >
                           {group.notes.map((note) => {
                             const isSelected = note.id === selectedId;
@@ -2426,12 +2932,11 @@ export function MainWindow({
                             return (
                               <div
                                 key={note.id}
-                                draggable
-                                onDragStart={(e) => {
-                                  e.dataTransfer.setData("text/plain", note.id);
-                                  e.dataTransfer.effectAllowed = "move";
+                                onPointerDown={(e) => beginNotePointer(e, note)}
+                                onClick={() => {
+                                  if (consumeDragClick()) return;
+                                  void handleSelectNote(note.id);
                                 }}
-                                onClick={() => void handleSelectNote(note.id)}
                                 onContextMenu={(event) => handleOpenNoteMenu(event, note.id)}
                                 onMouseEnter={() => setHoveredId(note.id)}
                                 onMouseLeave={() => setHoveredId(null)}
@@ -2454,15 +2959,17 @@ export function MainWindow({
                                       isSelected ? "text-bamboo" : "text-ink-soft"
                                     }`}
                                   >
-                                    {getDisplayTitle(note, t)}
+                                    {renderHighlighted(getDisplayTitle(note, t))}
                                   </span>
                                   <span className="text-[10px] text-ink-ghost font-mono tabular-nums shrink-0">
                                     {formatShortDate(note.updatedAt)}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-ink-ghost leading-relaxed line-clamp-2 group-hover:text-ink-faint transition-colors">
-                                  {note.preview ||
-                                    t("common.blankNote", { defaultValue: "空白笔记" })}
+                                  {isSearching && snippetById.get(note.id)
+                                    ? renderHighlighted(snippetById.get(note.id) ?? "")
+                                    : note.preview ||
+                                      t("common.blankNote", { defaultValue: "空白笔记" })}
                                 </p>
                                 <div className="flex items-center gap-2 mt-1">
                                   <span className="text-[10px] text-ink-ghost/60 font-mono tabular-nums">
@@ -2483,10 +2990,30 @@ export function MainWindow({
                       );
                     }
 
-                    const isCollapsed = collapsedCategories.has(group.category);
+                    // 搜索时自动展开所有分类，避免命中结果被折叠
+                    const isCollapsed = !isSearching && collapsedCategories.has(group.category);
+
+                    const dropLine =
+                      categoryDropTarget?.name === group.category
+                        ? categoryDropTarget.position
+                        : null;
 
                     return (
-                      <div key={group.category} className="px-2 mb-0.5">
+                      <div
+                        key={group.category}
+                        data-category-block={group.category}
+                        className={`relative px-2 mb-0.5 transition-opacity ${
+                          categoryDrag?.name === group.category ? "opacity-40" : ""
+                        }`}
+                      >
+                        {dropLine && (
+                          // 文件夹排序的插入位置指示线
+                          <div
+                            className={`absolute left-2 right-2 h-[2px] rounded-full bg-bamboo pointer-events-none z-[2] ${
+                              dropLine === "before" ? "-top-[2px]" : "-bottom-[2px]"
+                            }`}
+                          />
+                        )}
                         <div
                           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg group/cat cursor-pointer select-none transition-all duration-200 ${
                             dragOverCategory === group.category
@@ -2495,7 +3022,21 @@ export function MainWindow({
                                 ? "bg-transparent border border-bamboo/15"
                                 : "bg-bamboo/8 border border-bamboo/15 rounded-b-none"
                           }`}
-                          onClick={() => toggleCategoryCollapse(group.category)}
+                          title={
+                            isSearching
+                              ? undefined
+                              : t("main.category.dragHint", {
+                                  defaultValue: "按住拖动可调整文件夹顺序",
+                                })
+                          }
+                          onPointerDown={(e) => {
+                            if (renamingCategory === group.category) return;
+                            beginCategoryPointer(e, group.category);
+                          }}
+                          onClick={() => {
+                            if (consumeDragClick()) return;
+                            toggleCategoryCollapse(group.category);
+                          }}
                           onContextMenu={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
@@ -2507,18 +3048,7 @@ export function MainWindow({
                             setCategoryMenuClosing(false);
                             setCategoryMenuConfirmDelete(false);
                           }}
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = "move";
-                            setDragOverCategory(group.category);
-                          }}
-                          onDragLeave={() => setDragOverCategory(null)}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            setDragOverCategory(null);
-                            const noteId = e.dataTransfer.getData("text/plain");
-                            if (noteId) void handleMoveNote(noteId, group.category);
-                          }}
+                          data-drop-category={group.category}
                         >
                           <svg
                             width="10"
@@ -2569,27 +3099,43 @@ export function MainWindow({
                           <span className="text-[9px] text-bamboo/40 font-mono ml-auto shrink-0">
                             {group.notes.length}
                           </span>
+                          {group.notes.length === 0 && renamingCategory !== group.category && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleDeleteCategory(group.category);
+                              }}
+                              className="w-5 h-5 -mr-1 shrink-0 flex items-center justify-center rounded text-ink-ghost/70 hover:text-red-400 hover:bg-danger-bg transition-colors cursor-pointer"
+                              title={t("main.category.deleteEmpty", {
+                                defaultValue: "删除空文件夹",
+                              })}
+                              aria-label={t("main.category.deleteEmpty", {
+                                defaultValue: "删除空文件夹",
+                              })}
+                            >
+                              <svg
+                                width="11"
+                                height="11"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <polyline points="3,6 5,6 21,6" />
+                                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                              </svg>
+                            </button>
+                          )}
                         </div>
 
                         <div className={`category-body ${isCollapsed ? "" : "expanded"}`}>
                           <div
                             className="category-body-inner bg-bamboo/[0.03] border border-t-0 border-bamboo/10 rounded-b-lg pb-1 pt-1"
-                            onDragOver={(e) => {
-                              e.preventDefault();
-                              e.dataTransfer.dropEffect = "move";
-                              setDragOverCategory(group.category);
-                            }}
-                            onDragLeave={(e) => {
-                              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                                setDragOverCategory(null);
-                              }
-                            }}
-                            onDrop={(e) => {
-                              e.preventDefault();
-                              setDragOverCategory(null);
-                              const noteId = e.dataTransfer.getData("text/plain");
-                              if (noteId) void handleMoveNote(noteId, group.category);
-                            }}
+                            data-drop-category={group.category}
                           >
                             {group.notes.length === 0 ? (
                               <div className="px-3 py-3 text-center text-[11px] text-ink-ghost/50">
@@ -2603,12 +3149,11 @@ export function MainWindow({
                                 return (
                                   <div
                                     key={note.id}
-                                    draggable
-                                    onDragStart={(e) => {
-                                      e.dataTransfer.setData("text/plain", note.id);
-                                      e.dataTransfer.effectAllowed = "move";
+                                    onPointerDown={(e) => beginNotePointer(e, note)}
+                                    onClick={() => {
+                                      if (consumeDragClick()) return;
+                                      void handleSelectNote(note.id);
                                     }}
-                                    onClick={() => void handleSelectNote(note.id)}
                                     onContextMenu={(event) => handleOpenNoteMenu(event, note.id)}
                                     onMouseEnter={() => setHoveredId(note.id)}
                                     onMouseLeave={() => setHoveredId(null)}
@@ -2633,7 +3178,7 @@ export function MainWindow({
                                           isSelected ? "text-bamboo" : "text-ink-soft"
                                         }`}
                                       >
-                                        {getDisplayTitle(note, t)}
+                                        {renderHighlighted(getDisplayTitle(note, t))}
                                       </span>
                                       <span className="text-[10px] text-ink-ghost font-mono tabular-nums shrink-0">
                                         {formatShortDate(note.updatedAt)}
@@ -2641,8 +3186,10 @@ export function MainWindow({
                                     </div>
 
                                     <p className="text-[11px] text-ink-ghost leading-relaxed line-clamp-2 group-hover:text-ink-faint transition-colors">
-                                      {note.preview ||
-                                        t("common.blankNote", { defaultValue: "空白笔记" })}
+                                      {isSearching && snippetById.get(note.id)
+                                        ? renderHighlighted(snippetById.get(note.id) ?? "")
+                                        : note.preview ||
+                                          t("common.blankNote", { defaultValue: "空白笔记" })}
                                     </p>
 
                                     <div className="flex items-center gap-2 mt-1">
@@ -2694,8 +3241,9 @@ export function MainWindow({
           )}
 
           <div className="flex-1 flex flex-col min-w-0">
-            <div className="flex items-center justify-between px-4 h-10 border-b border-paper-deep/20 shrink-0 bg-paper/20">
-              <div className="flex items-center gap-1">
+            {/* @container：按工具栏实际宽度（而非窗口宽度）做响应式，侧栏 / 设置面板展开时同样生效 */}
+            <div className="@container flex items-center justify-between gap-2 px-4 h-10 border-b border-paper-deep/20 shrink-0 bg-paper/20 min-w-0">
+              <div className="flex items-center gap-1 min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0 [&>button]:whitespace-nowrap">
                 <button
                   onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
                   className="w-7 h-7 flex items-center justify-center rounded-lg text-ink-ghost hover:text-ink-faint hover:bg-paper-warm transition-all cursor-pointer"
@@ -2808,70 +3356,110 @@ export function MainWindow({
                   {t("common.save", { defaultValue: "保存" })}
                 </button>
 
-                {deleteConfirm ? (
-                  <div
-                    className={`flex items-center gap-1 ml-1 ${deleteExiting ? "animate-delete-confirm-exit" : "animate-delete-confirm"}`}
+                <div className="h-4 w-px bg-paper-deep/30 mx-1 shrink-0" />
+
+                <AiOptimizeControl
+                  noteId={selectedId}
+                  getContent={getEditorContent}
+                  applyContent={replaceEditorContent}
+                  getTitle={getEditorTitle}
+                  applyTitle={replaceEditorTitle}
+                  onOpenAiSettings={openAiSettings}
+                  compactLabelClass="@max-[620px]:hidden"
+                  previewOptions={{
+                    fontSize: settingsConfig?.fontSize ?? 14,
+                    renderHtml: settingsConfig?.renderHtmlMarkdown ?? false,
+                    codeWrap: settingsConfig?.codeWrap ?? true,
+                    codeBlockLineNumbers: settingsConfig?.codeBlockLineNumbers ?? false,
+                    imageBaseDir: imageBaseDir ?? undefined,
+                  }}
+                />
+
+                <div className="h-4 w-px bg-paper-deep/30 mx-1 shrink-0" />
+
+                <button
+                  ref={deleteButtonRef}
+                  onClick={() => (deleteConfirm ? closeDeleteConfirm() : openDeleteConfirm())}
+                  disabled={!selectedId}
+                  className={`w-7 h-7 flex items-center justify-center rounded-lg transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                    deleteConfirm
+                      ? "text-red-400 bg-danger-bg"
+                      : "text-ink-ghost hover:text-red-400 hover:bg-danger-bg"
+                  }`}
+                  title={t("noteMenu.delete", { defaultValue: "删除笔记" })}
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
                   >
-                    <span className="text-[11px] text-red-400 whitespace-nowrap">
-                      {t("main.editor.confirmDelete", { defaultValue: "确认删除？" })}
-                    </span>
-                    <button
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setDeleteExiting(true);
-                        setTimeout(() => {
-                          setDeleteExiting(false);
-                          setDeleteConfirm(false);
-                          void handleDeleteNote();
-                        }, 150);
+                    <polyline points="3,6 5,6 21,6" />
+                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                  </svg>
+                </button>
+                {deleteConfirm &&
+                  deleteAnchor &&
+                  createPortal(
+                    // 浮层确认：不占用工具栏宽度，窗口再窄也不会被挤压或截断
+                    <div
+                      ref={deletePopoverRef}
+                      style={{
+                        position: "fixed",
+                        top: deleteAnchor.bottom + 6,
+                        left: Math.max(
+                          8,
+                          Math.min(
+                            deleteAnchor.left + deleteAnchor.width / 2 - 96,
+                            window.innerWidth - 200,
+                          ),
+                        ),
                       }}
-                      className="px-2 h-6 rounded-md text-[11px] text-cloud bg-red-400 hover:bg-red-500 transition-colors cursor-pointer whitespace-nowrap outline-none"
+                      className={`z-[9980] w-48 p-2.5 rounded-lg bg-cloud border border-paper-deep/50 shadow-lg font-body ${
+                        deleteExiting ? "animate-delete-confirm-exit" : "animate-menu-enter"
+                      }`}
                     >
-                      {t("common.delete", { defaultValue: "删除" })}
-                    </button>
-                    <button
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        setDeleteExiting(true);
-                        setTimeout(() => {
-                          setDeleteExiting(false);
-                          setDeleteConfirm(false);
-                        }, 150);
-                      }}
-                      className="px-2 h-6 rounded-md text-[11px] text-ink-faint hover:text-ink-soft hover:bg-paper-warm transition-colors cursor-pointer outline-none"
-                    >
-                      {t("common.cancel", { defaultValue: "取消" })}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    onClick={() => setDeleteConfirm(true)}
-                    disabled={!selectedId}
-                    className="w-7 h-7 flex items-center justify-center rounded-lg text-ink-ghost hover:text-red-400 hover:bg-danger-bg transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-                    title={t("noteMenu.delete", { defaultValue: "删除笔记" })}
-                  >
-                    <svg
-                      width="13"
-                      height="13"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <polyline points="3,6 5,6 21,6" />
-                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                    </svg>
-                  </button>
-                )}
+                      <p className="text-[11.5px] text-ink-soft mb-2">
+                        {t("main.editor.confirmDelete", { defaultValue: "确认删除？" })}
+                      </p>
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={closeDeleteConfirm}
+                          className="px-2.5 h-6 rounded-md text-[11px] text-ink-faint hover:text-ink-soft hover:bg-paper-warm transition-colors cursor-pointer outline-none whitespace-nowrap"
+                        >
+                          {t("common.cancel", { defaultValue: "取消" })}
+                        </button>
+                        <button
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            setDeleteExiting(true);
+                            setTimeout(() => {
+                              setDeleteExiting(false);
+                              setDeleteConfirm(false);
+                              void handleDeleteNote();
+                            }, 150);
+                          }}
+                          className="px-2.5 h-6 rounded-md text-[11px] text-cloud bg-red-400 hover:bg-red-500 transition-colors cursor-pointer whitespace-nowrap outline-none"
+                        >
+                          {t("common.delete", { defaultValue: "删除" })}
+                        </button>
+                      </div>
+                    </div>,
+                    document.body,
+                  )}
               </div>
 
               <SlidingButtonGroup
                 options={viewModeOptions}
                 value={viewMode}
                 onChange={setViewMode}
-                buttonClassName="px-3 py-1"
+                className="shrink-0"
+                buttonClassName="px-3 py-1 whitespace-nowrap @max-[520px]:px-2"
               />
             </div>
 
@@ -2880,16 +3468,22 @@ export function MainWindow({
               className="animate-note-enter px-6 pt-4 pb-2 shrink-0 border-b border-paper-deep/15"
             >
               <input
+                ref={titleInputRef}
                 type="text"
                 value={title}
                 onChange={(event) => {
                   setTitle(event.target.value);
                   markDirty();
                 }}
+                onBlur={handleEditorBlur}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    contentRef.current?.focus();
+                    if (viewMode === "wysiwyg") {
+                      wysiwygHandleRef.current?.focus();
+                    } else {
+                      contentRef.current?.focus();
+                    }
                   }
                 }}
                 placeholder={t("common.untitledNote", { defaultValue: "无标题笔记" })}
@@ -2971,19 +3565,21 @@ export function MainWindow({
                         <textarea
                           ref={contentRef}
                           data-tab-indent="true"
+                          data-smooth-scroll="true"
                           value={content}
                           onChange={(event) => {
                             setContent(event.target.value);
                             markDirty();
                           }}
+                          onBlur={handleEditorBlur}
                           onPaste={imagePasteHandler}
                           onDrop={imageDropHandler}
                           onDragOver={imageDragOverHandler}
                           onScroll={handleEditorScroll}
-                          className="w-full h-full leading-[1.9] text-ink-soft font-body placeholder:text-ink-ghost/40"
+                          className="w-full h-full leading-[1.9] text-ink-soft editor-font placeholder:text-ink-ghost/40"
                           style={{
                             fontSize: `${settingsConfig?.fontSize ?? 14}px`,
-                            tabSize: `var(--tab-indent-size, 2)`,
+                            tabSize: `var(--tab-indent-size, 4)`,
                           }}
                           placeholder={t("main.editor.contentPlaceholder", {
                             defaultValue: "开始写作……",
@@ -3015,6 +3611,32 @@ export function MainWindow({
                     </div>
                   )}
 
+                  {viewMode === "wysiwyg" && (
+                    <div className="flex flex-col min-h-0 min-w-0 flex-1">
+                      <WysiwygEditor
+                        key={`${selectedId ?? "none"}:${imageBaseDir ?? ""}`}
+                        content={content}
+                        imageBaseDir={imageBaseDir ?? undefined}
+                        fontSize={settingsConfig?.fontSize ?? 14}
+                        allowImageUpload={!isExternal}
+                        zoomEnabled={ctrlWheelZoom}
+                        codeWrap={settingsConfig?.codeWrap ?? true}
+                        codeBlockLineNumbers={settingsConfig?.codeBlockLineNumbers ?? false}
+                        handleRef={wysiwygHandleRef}
+                        onContentChange={(nextContent) => {
+                          if (!selectedId) return;
+                          contentValueRef.current = nextContent;
+                          setContent(nextContent);
+                          markDirty();
+                        }}
+                        onZoom={handleEditorFontZoom}
+                        onUploadImage={handleWysiwygImageUpload}
+                        onError={showToast}
+                        onBlur={scheduleFocusChangeSave}
+                      />
+                    </div>
+                  )}
+
                   {(viewMode === "preview" || viewMode === "split") && (
                     <div className="flex flex-col min-h-0 min-w-0 flex-1">
                       {viewMode === "split" && (
@@ -3026,6 +3648,7 @@ export function MainWindow({
                       )}
                       <div
                         ref={previewScrollRef}
+                        data-smooth-scroll="true"
                         onScroll={handlePreviewScroll}
                         className={`flex-1 overflow-y-auto px-6 pb-6 ${
                           viewMode === "preview" ? "pt-3" : "pt-1"
@@ -3047,6 +3670,8 @@ export function MainWindow({
                           }
                           fontSize={settingsConfig?.fontSize ?? 14}
                           renderHtml={settingsConfig?.renderHtmlMarkdown ?? false}
+                          codeWrap={settingsConfig?.codeWrap ?? true}
+                          codeBlockLineNumbers={settingsConfig?.codeBlockLineNumbers ?? false}
                           imageBaseDir={imageBaseDir ?? undefined}
                         />
                       </div>
@@ -3142,6 +3767,41 @@ export function MainWindow({
           </div>
         </div>
       </div>
+      {categoryDrag && (
+        <div
+          className="fixed z-[9999] pointer-events-none max-w-[220px] flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-cloud/95 border border-bamboo/40 shadow-md text-[12px] text-bamboo truncate"
+          style={{ left: categoryDrag.x + 12, top: categoryDrag.y + 10 }}
+        >
+          <svg
+            width="12"
+            height="12"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+          </svg>
+          {categoryDrag.name}
+        </div>
+      )}
+      {noteDrag && (
+        <div
+          className="fixed z-[9999] pointer-events-none max-w-[220px] px-2.5 py-1 rounded-md bg-cloud/95 border border-bamboo/40 shadow-md text-[12px] text-ink-soft truncate"
+          style={{ left: noteDrag.x + 12, top: noteDrag.y + 10 }}
+        >
+          {noteDrag.title}
+        </div>
+      )}
+      <AiClassifyDialog
+        open={classifyOpen}
+        onClose={() => setClassifyOpen(false)}
+        onApplied={handleClassifyApplied}
+        onOpenAiSettings={openAiSettings}
+      />
       {noteMenu && noteMenuTarget && (
         <div
           ref={noteMenuRef}

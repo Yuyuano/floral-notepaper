@@ -24,7 +24,11 @@ interface UseImagePasteOptions {
   t?: TFunction;
 }
 
-async function processImageFile(file: File, noteId: string, t?: TFunction): Promise<string | null> {
+export async function processImageFile(
+  file: File,
+  noteId: string,
+  t?: TFunction,
+): Promise<string | null> {
   if (file.size > MAX_IMAGE_SIZE) {
     throw new Error(
       t?.("errors.imageTooLarge", { defaultValue: "图片文件过大（上限 20 MB）" }) ??
