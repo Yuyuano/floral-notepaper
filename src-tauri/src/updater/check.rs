@@ -23,7 +23,7 @@ use std::{
 const MIRROR_CHYAN_MANIFEST_PATH_ENV: &str = "FLORAL_NOTEPAPER_UPDATE_MIRROR_MANIFEST_PATH";
 const GITHUB_MANIFEST_PATH_ENV: &str = "FLORAL_NOTEPAPER_UPDATE_GITHUB_MANIFEST_PATH";
 const GITHUB_REPO_ENV: &str = "FLORAL_NOTEPAPER_UPDATE_GITHUB_REPO";
-const DEFAULT_GITHUB_REPO: &str = "Achilng/floral-notepaper";
+const DEFAULT_GITHUB_REPO: &str = "Yuyuano/floral-notepaper";
 const MIRROR_CHYAN_API_BASE: &str = "https://mirrorchyan.com/api/resources";
 const MIRROR_CHYAN_RES_ID: &str = "floral";
 const MIRROR_CHYAN_RES_ID_OVERRIDE_ENV: &str = "FLORAL_NOTEPAPER_MIRROR_CHYAN_RES_ID";
@@ -359,11 +359,8 @@ impl UpdateCheckService {
                 Ok(ProviderCheck::NotAvailable) => {
                     debug_log!("提供者 {source:?} 返回无更新");
                     saw_not_available = true;
-                    // Mirror 酱返回无更新说明当前已是最新版，无需再查 GitHub。
-                    if matches!(source, DownloadSourceUsed::MirrorChyan) {
-                        debug_log!("Mirror 酱已确认无更新，跳过后续提供者");
-                        break;
-                    }
+                    // fork 发布不经过 Mirror 酱，其返回无更新时仍需继续检查 GitHub，
+                    // 否则会错过本仓库的新版本。
                 }
                 Err(error) => {
                     debug_log!(
