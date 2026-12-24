@@ -56,7 +56,10 @@
     "unsupportedImageFormat": "不支持的图片格式",
     "unsupportedShortcut": "{{field}} 配置无效",
     "unsupportedShortcutGeneric": "快捷键配置无效",
-    "imageUploadUnsupported": "当前文件不支持插入图片"
+    "imageUploadUnsupported": "当前文件不支持插入图片",
+    "linkNoteNotFound": "找不到链接的笔记：{{title}}",
+    "linkTargetNotFound": "找不到链接的文件：{{path}}",
+    "linkUnsupportedType": "仅支持打开 Markdown 或文本文件"
   },
   "markdown": {
     "copied": "已复制",

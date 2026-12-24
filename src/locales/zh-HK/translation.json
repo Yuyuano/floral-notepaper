@@ -56,7 +56,10 @@
     "unsupportedImageFormat": "不支援的圖片格式",
     "unsupportedShortcut": "{{field}} 配置無效",
     "unsupportedShortcutGeneric": "快捷鍵配置無效",
-    "imageUploadUnsupported": "目前檔案不支援插入圖片"
+    "imageUploadUnsupported": "目前檔案不支援插入圖片",
+    "linkNoteNotFound": "找不到連結的筆記：{{title}}",
+    "linkTargetNotFound": "找不到連結的檔案：{{path}}",
+    "linkUnsupportedType": "僅支援開啟 Markdown 或文字檔案"
   },
   "markdown": {
     "copied": "已複製",

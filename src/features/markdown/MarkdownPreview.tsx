@@ -18,6 +18,7 @@ import remarkAlerts from "./remarkAlerts";
 import rehypeTaskLists from "./rehypeTaskLists";
 import { resolveMarkdownImageSrc } from "./imageSrc";
 import remarkImgHtml from "./remarkImgHtml";
+import { classifyMarkdownLink, type FileLinkTarget } from "./linkTarget";
 
 // 与即时模式工具栏统一的图标（同 liveEditor/widgets.ts）。
 const COPY_SVG = (
@@ -193,6 +194,8 @@ interface MarkdownPreviewProps {
   codeBlockLineNumbers?: boolean;
   imageBaseDir?: string;
   onContentChange?: (content: string) => void;
+  // 点击指向本地文件的链接（相对/绝对路径、file:// URL）时回调，由宿主决定如何打开
+  onOpenFileLink?: (target: FileLinkTarget) => void;
 }
 
 const TaskListContext = createContext<((offset: number, checked: boolean) => void) | undefined>(
@@ -232,6 +235,9 @@ const urlTransform = (url: string, key: string): string => {
   if (key === "src") {
     return /^\s*(javascript|vbscript):/i.test(url) ? "" : url;
   }
+  // react-markdown 默认会把白名单之外协议的 URL 清空，file:// 需要保留给链接跳转；
+  // 其余协议仍走默认转换（javascript: 等危险协议继续被清空）
+  if (key === "href" && /^file:\/\//i.test(url)) return url;
   return defaultUrlTransform(url);
 };
 const sanitizeSchema = {
@@ -248,6 +254,11 @@ const sanitizeSchema = {
     ],
     font: ["color", "size", "face"],
     abbr: ["title"],
+  },
+  // 默认协议白名单不含 file，不放行的话 HTML 渲染模式下 file:// 链接会被剥掉 href
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema.protocols?.href ?? []), "file"],
   },
 };
 const rehypePluginsDefault = [rehypeKatex, rehypeSlug, rehypeTaskLists];
@@ -395,24 +406,6 @@ const staticComponents: Components = {
       </code>
     );
   },
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      onClick={(e) => {
-        e.preventDefault();
-        if (!href) return;
-        if (/^https?:\/\//i.test(href)) {
-          openUrl(href);
-        } else if (href.startsWith("#")) {
-          const id = decodeURIComponent(href.slice(1));
-          document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
-        }
-      }}
-      className="text-bamboo hover:text-bamboo-light underline underline-offset-2 cursor-pointer"
-    >
-      {children}
-    </a>
-  ),
   table: ({ children }) => (
     <div className="my-3 overflow-x-auto">
       <table className="w-full text-[0.93em] border-collapse border border-paper-deep/50">
@@ -553,11 +546,33 @@ export function MarkdownPreview({
   codeBlockLineNumbers = false,
   imageBaseDir,
   onContentChange,
+  onOpenFileLink,
 }: MarkdownPreviewProps) {
   const { t } = useTranslation();
   const components = useMemo<Components>(
     () => ({
       ...staticComponents,
+      a: ({ href, children }) => (
+        <a
+          href={href}
+          onClick={(e) => {
+            e.preventDefault();
+            if (typeof href !== "string") return;
+            const target = classifyMarkdownLink(href);
+            if (!target) return;
+            if (target.kind === "url") {
+              openUrl(href);
+            } else if (target.kind === "anchor") {
+              document.getElementById(target.id)?.scrollIntoView({ behavior: "smooth" });
+            } else if (target.kind === "file") {
+              onOpenFileLink?.(target);
+            }
+          }}
+          className="text-bamboo hover:text-bamboo-light underline underline-offset-2 cursor-pointer"
+        >
+          {children}
+        </a>
+      ),
       img: ({ src, alt, ...props }) => {
         const resolvedSrc = resolveMarkdownImageSrc(src, imageBaseDir, convertFileSrc);
         return (
@@ -590,7 +605,7 @@ export function MarkdownPreview({
         );
       },
     }),
-    [imageBaseDir, codeWrap, codeBlockLineNumbers],
+    [imageBaseDir, codeWrap, codeBlockLineNumbers, onOpenFileLink],
   );
   return (
     <TaskListContext.Provider

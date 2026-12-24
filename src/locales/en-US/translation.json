@@ -56,7 +56,10 @@
     "unsupportedImageFormat": "Unsupported image format",
     "unsupportedShortcut": "{{field}} configuration is invalid",
     "unsupportedShortcutGeneric": "Shortcut configuration is invalid",
-    "imageUploadUnsupported": "Images cannot be inserted into this file"
+    "imageUploadUnsupported": "Images cannot be inserted into this file",
+    "linkNoteNotFound": "Linked note not found: {{title}}",
+    "linkTargetNotFound": "Linked file not found: {{path}}",
+    "linkUnsupportedType": "Only Markdown or text files can be opened"
   },
   "markdown": {
     "copied": "Copied",
