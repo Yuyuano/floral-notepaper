@@ -79,7 +79,9 @@
     "outline": "Outline",
     "collapseOutlineHeading": "Collapse {{heading}}",
     "expandOutlineHeading": "Expand {{heading}}",
-    "resizeOutline": "Resize outline"
+    "resizeOutline": "Resize outline",
+    "largeContentHint": "This note is large (~{{size}} KB). Automatic preview is paused to avoid freezing the interface.",
+    "renderLargeContent": "Render full preview anyway"
   },
   "main": {
     "category": {

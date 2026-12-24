@@ -2,7 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FocusEvent, MouseEvent } from "react";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { createNote, getErrorMessage, getNote, listNotes, updateNote } from "../features/notes/api";
+import {
+  createNote,
+  getErrorMessage,
+  getNote,
+  listNotes,
+  readExternalFile,
+  saveExternalFile,
+  updateNote,
+} from "../features/notes/api";
 import { handleListEnterKeyDown } from "../features/editor/listContinuation";
 import { useImagePaste } from "../features/images/useImagePaste";
 import { useImageBaseDir } from "../features/images/useImageBaseDir";
@@ -134,6 +142,7 @@ export function NotePad({
   const [mode, setMode] = useState<OpenMode>("new");
   const [notes, setNotes] = useState<NoteMetadata[]>([]);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [externalFilePath, setExternalFilePath] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [status, setStatus] = useState<NotePadStatus>("empty");
@@ -165,6 +174,8 @@ export function NotePad({
   titleValueRef.current = title;
   const editingNoteIdRef = useRef(editingNoteId);
   editingNoteIdRef.current = editingNoteId;
+  const externalFilePathRef = useRef(externalFilePath);
+  externalFilePathRef.current = externalFilePath;
   const notesRef = useRef(notes);
   notesRef.current = notes;
   const noteSaveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -210,9 +221,28 @@ export function NotePad({
   }, []);
 
   const applyNote = useCallback((note: Note) => {
+    externalFilePathRef.current = null;
+    setExternalFilePath(null);
     setEditingNoteId(note.id);
     setTitle(note.title);
     setContent(note.content);
+    setMode("new");
+    setStatus("opened");
+  }, []);
+
+  // 外部文件（如从主窗口钉屏的 .md/.txt）直接按文件路径加载并写回，
+  // 不走内部笔记 metadata，避免磁贴窗口报“找不到该笔记”。
+  const applyExternalFile = useCallback((path: string, fileContent: string) => {
+    const fileName = path.split(/[\\/]/).pop() ?? path;
+    const displayTitle = fileName.replace(/\.(md|markdown|txt)$/i, "");
+    externalFilePathRef.current = path;
+    setExternalFilePath(path);
+    setEditingNoteId(path);
+    editingNoteIdRef.current = path;
+    setTitle(displayTitle);
+    titleValueRef.current = displayTitle;
+    setContent(fileContent);
+    contentValueRef.current = fileContent;
     setMode("new");
     setStatus("opened");
   }, []);
@@ -243,8 +273,14 @@ export function NotePad({
           );
         }
         if (initialNoteId) {
-          const note = await getNote(initialNoteId);
-          if (!cancelled) applyNote(note);
+          try {
+            const note = await getNote(initialNoteId);
+            if (!cancelled) applyNote(note);
+          } catch {
+            // 不是内部笔记 ID，尝试按外部文件路径打开
+            const fileContent = await readExternalFile(initialNoteId);
+            if (!cancelled) applyExternalFile(initialNoteId, fileContent);
+          }
         }
       } catch (error) {
         if (!cancelled) showToast(getErrorMessage(error));
@@ -255,7 +291,7 @@ export function NotePad({
     return () => {
       cancelled = true;
     };
-  }, [applyNote, initialNoteId, refreshNotes]);
+  }, [applyExternalFile, applyNote, initialNoteId, refreshNotes]);
 
   useEffect(() => {
     const unlisten = listen("notes-changed", () => {
@@ -390,6 +426,41 @@ export function NotePad({
         },
       );
       const contentToSave = normalized.content;
+
+      const syncNormalizedContent = () => {
+        if (normalized.changed && contentValueRef.current === currentContent) {
+          contentValueRef.current = contentToSave;
+          setContent(contentToSave);
+          window.requestAnimationFrame(() => {
+            const currentTextarea = contentRef.current;
+            if (!currentTextarea || contentValueRef.current !== contentToSave) return;
+            currentTextarea.setSelectionRange(
+              Math.min(normalized.selectionStart, contentToSave.length),
+              Math.min(normalized.selectionEnd, contentToSave.length),
+            );
+          });
+        }
+      };
+
+      const externalPath = externalFilePathRef.current;
+      if (externalPath) {
+        await saveExternalFile(externalPath, contentToSave);
+        syncNormalizedContent();
+        const contentChanged =
+          contentValueRef.current !== contentToSave || titleValueRef.current !== currentTitle;
+        setStatus(contentChanged ? "dirty" : "saved");
+        return {
+          id: externalPath,
+          title: currentTitle,
+          fileName: externalPath.split(/[\\/]/).pop() ?? externalPath,
+          category: "",
+          createdAt: "",
+          updatedAt: new Date().toISOString(),
+          wordCount: countNoteChars(contentToSave),
+          content: contentToSave,
+        } satisfies Note;
+      }
+
       const request = { title: currentTitle, content: contentToSave, category: existingCategory };
       const note = currentEditingId
         ? await updateNote(currentEditingId, request)
@@ -405,18 +476,7 @@ export function NotePad({
           : [metadata, ...current];
         return [...next].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
       });
-      if (normalized.changed && contentValueRef.current === currentContent) {
-        contentValueRef.current = contentToSave;
-        setContent(contentToSave);
-        window.requestAnimationFrame(() => {
-          const currentTextarea = contentRef.current;
-          if (!currentTextarea || contentValueRef.current !== contentToSave) return;
-          currentTextarea.setSelectionRange(
-            Math.min(normalized.selectionStart, contentToSave.length),
-            Math.min(normalized.selectionEnd, contentToSave.length),
-          );
-        });
-      }
+      syncNormalizedContent();
       const contentChanged =
         contentValueRef.current !== contentToSave || titleValueRef.current !== currentTitle;
       setStatus(contentChanged ? "dirty" : "saved");

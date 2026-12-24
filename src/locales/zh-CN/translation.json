@@ -79,7 +79,9 @@
     "outline": "大纲",
     "collapseOutlineHeading": "折叠 {{heading}}",
     "expandOutlineHeading": "展开 {{heading}}",
-    "resizeOutline": "调整大纲宽度"
+    "resizeOutline": "调整大纲宽度",
+    "largeContentHint": "内容较大（约 {{size}} KB），为避免界面卡顿已暂停自动预览。",
+    "renderLargeContent": "仍要渲染完整预览"
   },
   "main": {
     "category": {

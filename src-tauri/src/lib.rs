@@ -65,13 +65,39 @@ fn notes_export_markdown(id: String, path: String) -> Result<(), AppError> {
     default_store()?.export_markdown_file(&id, &PathBuf::from(path))
 }
 
+/// 读取外部文本文件：优先按 UTF-8（含 BOM）解码，兼容 Windows 记事本常见的
+/// UTF-16 LE/BE 与 GB18030/GBK 文件，最后才退回 UTF-8 lossy，避免中文 txt 报
+/// “数据流中没有包含 UTF-8 文本”。
+fn decode_text_bytes(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return String::from_utf8_lossy(rest).into_owned();
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let (decoded, _, _) = encoding_rs::UTF_16LE.decode(rest);
+        return decoded.into_owned();
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let (decoded, _, _) = encoding_rs::UTF_16BE.decode(rest);
+        return decoded.into_owned();
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let (decoded, _, had_errors) = encoding_rs::GB18030.decode(bytes);
+    if !had_errors {
+        return decoded.into_owned();
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 #[tauri::command]
 fn read_external_file(path: String) -> Result<String, AppError> {
-    std::fs::read_to_string(&path).map_err(|e| AppError {
+    let bytes = std::fs::read(&path).map_err(|e| AppError {
         code: "io".into(),
         message: e.to_string(),
         details: Default::default(),
-    })
+    })?;
+    Ok(decode_text_bytes(&bytes))
 }
 
 #[tauri::command]
@@ -585,16 +611,70 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(move |_app_handle, _event| {
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen {
-                has_visible_windows,
-                ..
-            } = _event
-            {
-                if !has_visible_windows {
-                    if let Err(error) = desktop::show_main_window(_app_handle) {
-                        eprintln!("failed to show main window on dock click: {error}");
+            match _event {
+                tauri::RunEvent::Reopen {
+                    has_visible_windows,
+                    ..
+                } => {
+                    if !has_visible_windows {
+                        if let Err(error) = desktop::show_main_window(_app_handle) {
+                            eprintln!("failed to show main window on dock click: {error}");
+                        }
                     }
                 }
+                tauri::RunEvent::Opened { urls } => {
+                    // Finder 双击 .md/.txt 时 macOS 通过该事件传入文件 URL，
+                    // 冷启动和已运行两种情况分别由 STARTUP_FILE 与事件消费。
+                    if let Some(path) = urls
+                        .iter()
+                        .filter_map(|url| url.to_file_path().ok())
+                        .map(|path| path.to_string_lossy().to_string())
+                        .find(|path| {
+                            let lower = path.to_lowercase();
+                            lower.ends_with(".md")
+                                || lower.ends_with(".markdown")
+                                || lower.ends_with(".txt")
+                        })
+                    {
+                        desktop::handle_opened_file(_app_handle, path);
+                    }
+                }
+                _ => {}
             }
         });
+}
+
+#[cfg(test)]
+mod text_decoding_tests {
+    use super::decode_text_bytes;
+
+    #[test]
+    fn decodes_utf8_with_and_without_bom() {
+        assert_eq!(decode_text_bytes("你好".as_bytes()), "你好");
+        let mut with_bom = vec![0xEF, 0xBB, 0xBF];
+        with_bom.extend_from_slice("你好".as_bytes());
+        assert_eq!(decode_text_bytes(&with_bom), "你好");
+    }
+
+    #[test]
+    fn decodes_utf16_bom_variants() {
+        let mut le = vec![0xFF, 0xFE];
+        for unit in "你好".encode_utf16() {
+            le.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_text_bytes(&le), "你好");
+
+        let mut be = vec![0xFE, 0xFF];
+        for unit in "你好".encode_utf16() {
+            be.extend_from_slice(&unit.to_be_bytes());
+        }
+        assert_eq!(decode_text_bytes(&be), "你好");
+    }
+
+    #[test]
+    fn decodes_gb18030_fallback() {
+        // “你好” 的 GBK/GB18030 编码
+        let gbk = [0xC4u8, 0xE3, 0xBA, 0xC3];
+        assert_eq!(decode_text_bytes(&gbk), "你好");
+    }
 }

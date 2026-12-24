@@ -39,6 +39,7 @@ semver = "1"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 sha2 = "0.11"
 dirs = "7"
+encoding_rs = "0.8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

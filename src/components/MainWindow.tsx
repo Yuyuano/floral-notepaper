@@ -1130,6 +1130,8 @@ export function MainWindow({
 
   useEffect(() => {
     const unlisten = listen<string>("open-external-file", (event) => {
+      // 事件已携带路径时清掉 STARTUP_FILE 残留，避免 bootstrap 再加载一次
+      void takeStartupFile();
       void loadExternalFile(event.payload);
     });
     return () => {
@@ -2384,11 +2386,18 @@ export function MainWindow({
   }, []);
 
   const scrollSyncEnabled = settingsConfig?.splitScrollSync ?? true;
+  // 超大文档的镜像测量本身很耗时，先关闭分栏滚动同步，避免与预览解析叠加卡死。
+  const LARGE_SCROLL_SYNC_CONTENT_LENGTH = 250_000;
 
   const scheduleScrollMeasurement = useCallback(
     (delayMs: number) => {
       if (viewMode !== "split" || !scrollSyncEnabled) return;
       if (!contentRef.current || !previewScrollRef.current) return;
+      if (content.length > LARGE_SCROLL_SYNC_CONTENT_LENGTH) {
+        scrollMaps.current = null;
+        cancelScrollMeasurement();
+        return;
+      }
 
       // 布局和测量稳定前先清空旧偏移量
       scrollMaps.current = null;
@@ -2831,7 +2840,10 @@ export function MainWindow({
 
         <div className="relative z-10 flex flex-1 min-h-0">
           <div
-            className="border-r border-paper-deep/30 bg-paper/40 shrink-0 overflow-hidden transition-[width] duration-[600ms]"
+            className={`border-r border-paper-deep/30 bg-paper/40 shrink-0 overflow-hidden ${
+              // 拖拽调整宽度时关闭过渡，避免 600ms 动画造成不跟手
+              isResizingSidebar ? "" : "transition-[width] duration-[600ms]"
+            }`}
             style={{ width: sidebarCollapsed ? 0 : sidebarWidth }}
           >
             <div className="flex flex-col h-full" style={{ width: `${sidebarWidth}px` }}>

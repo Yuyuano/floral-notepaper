@@ -547,6 +547,10 @@ struct RuntimeState {
     is_exiting: AtomicBool,
     windows_hidden: AtomicBool,
     hidden_window_labels: Mutex<Vec<String>>,
+    // 悬浮窗（快捷便笺/磁贴）创建串行化 + 短时间节流，避免连按快捷键或并发 invoke
+    // 同时创建多个 WebView2 窗口导致卡死/崩溃。
+    surface_open_lock: Mutex<()>,
+    last_notepad_open: Mutex<Option<(std::time::Instant, String)>>,
     #[cfg(desktop)]
     shortcut_bindings: Mutex<ShortcutBindings>,
 }
@@ -1119,6 +1123,24 @@ pub fn extract_file_arg(args: &[String]) -> Option<String> {
         .cloned()
 }
 
+/// macOS 通过 Finder 双击文件（RunEvent::Opened）打开时的处理：
+/// 冷启动时写入 STARTUP_FILE 由前端 bootstrap 消费；已运行则在唤起主窗口的同时
+/// 广播 open-external-file 事件，避免事件或启动文件丢失。
+pub fn handle_opened_file(app: &AppHandle, path: String) {
+    let lower = path.to_lowercase();
+    if !(lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")) {
+        return;
+    }
+    if let Ok(mut guard) = STARTUP_FILE.lock() {
+        *guard = Some(path.clone());
+    }
+    if let Err(error) = show_main_window(app) {
+        eprintln!("failed to show main window for opened file: {error}");
+        return;
+    }
+    let _ = app.emit("open-external-file", path);
+}
+
 /// Takes the startup file path stored during cold start, consuming it so
 /// subsequent calls return `None`. Called by the frontend after it finishes
 /// initializing to deterministically load the file without any timing risk.
@@ -1430,9 +1452,39 @@ fn open_notepad_window_now(
     note_id: Option<&str>,
     bounds: Option<WindowBounds>,
 ) -> Result<String, AppError> {
+    // 串行化悬浮窗创建流程：多个 invoke / 快捷键回调同时进入时只允许一个在建窗口。
+    let runtime_state = app.try_state::<RuntimeState>();
+    let _surface_guard = runtime_state.as_ref().map(|state| {
+        state
+            .surface_open_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    });
+
+    // 连按呼出快捷键时复用刚打开的小窗，而不是在 WebView 初始化期间继续新建。
+    // 超过节流窗口后仍按原有逻辑允许同时打开多个小窗。
+    const NOTEPAD_OPEN_THROTTLE: std::time::Duration = std::time::Duration::from_millis(350);
+    if note_id.is_none() {
+        if let Some(state) = app.try_state::<RuntimeState>() {
+            if let Ok(guard) = state.last_notepad_open.lock() {
+                if let Some((opened_at, last_label)) = guard.as_ref() {
+                    if opened_at.elapsed() < NOTEPAD_OPEN_THROTTLE {
+                        if let Some(window) = app.get_webview_window(last_label) {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            clear_hidden_window_state(app);
+                            return Ok(last_label.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if note_id.is_none() {
         if let Some(reused) = activate_pooled_notepad(app, bounds) {
             clear_hidden_window_state(app);
+            record_notepad_opened(app, &reused);
             return Ok(reused);
         }
     }
@@ -1445,7 +1497,7 @@ fn open_notepad_window_now(
         None => "index.html?view=notepad".to_string(),
     };
 
-    open_or_focus_window(
+    let opened = open_or_focus_window(
         app,
         &label,
         WindowOpenOptions {
@@ -1458,7 +1510,17 @@ fn open_notepad_window_now(
             skip_taskbar: true,
             bounds,
         },
-    )
+    )?;
+    record_notepad_opened(app, &opened);
+    Ok(opened)
+}
+
+fn record_notepad_opened(app: &AppHandle, label: &str) {
+    if let Some(state) = app.try_state::<RuntimeState>() {
+        if let Ok(mut guard) = state.last_notepad_open.lock() {
+            *guard = Some((std::time::Instant::now(), label.to_string()));
+        }
+    }
 }
 
 /// 调整池中隐藏 notepad 窗口的 WebView2 内存占用档位（仅 Windows）。
@@ -1773,6 +1835,13 @@ fn open_tile_window_now(
     note_id: &str,
     bounds: Option<WindowBounds>,
 ) -> Result<String, AppError> {
+    let runtime_state = app.try_state::<RuntimeState>();
+    let _surface_guard = runtime_state.as_ref().map(|state| {
+        state
+            .surface_open_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    });
     let locale = configured_locale();
     let label = tile_window_label(note_id);
     let url = format!("index.html?view=tile&noteId={note_id}");

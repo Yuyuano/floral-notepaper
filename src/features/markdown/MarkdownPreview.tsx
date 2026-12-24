@@ -526,6 +526,10 @@ function TaskCheckbox({
   );
 }
 
+// 超大 Markdown（大量表格等）一次性解析 + 布局会阻塞主线程数秒，
+// 超过阈值时先暂停自动预览，由用户确认后再渲染完整内容。
+const LARGE_PREVIEW_THRESHOLD = 250_000;
+
 export function MarkdownPreview({
   content,
   fontSize = 14,
@@ -539,11 +543,17 @@ export function MarkdownPreview({
 }: MarkdownPreviewProps) {
   const { t } = useTranslation();
   const previewRef = useRef<HTMLDivElement>(null);
+  const [renderLargeContent, setRenderLargeContent] = useState(false);
+  const isLargeContent = content.length > LARGE_PREVIEW_THRESHOLD;
+  const deferLargeRender = isLargeContent && !renderLargeContent;
+  useEffect(() => {
+    if (!isLargeContent) setRenderLargeContent(false);
+  }, [isLargeContent]);
   useEffect(() => {
     if (onStructureChange && previewRef.current) {
       onStructureChange(getPreviewStructure(previewRef.current, content));
     }
-  }, [content, renderHtml, onStructureChange]);
+  }, [content, renderHtml, onStructureChange, deferLargeRender]);
   const rehypePluginsForContent = onStructureChange
     ? renderHtml
       ? rehypeHtmlWithLocations
@@ -633,14 +643,32 @@ export function MarkdownPreview({
         style={{ fontSize: `${fontSize}px` }}
       >
         {content.trim() ? (
-          <Markdown
-            remarkPlugins={renderHtml ? remarkPluginsWithHtml : remarkPlugins}
-            urlTransform={urlTransform}
-            rehypePlugins={rehypePluginsForContent}
-            components={components}
-          >
-            {content}
-          </Markdown>
+          deferLargeRender ? (
+            <div className="my-4 space-y-2 rounded-lg border border-paper-deep/40 bg-paper-warm/40 px-4 py-3 text-[12px] leading-relaxed text-ink-faint">
+              <p>
+                {t("markdown.largeContentHint", {
+                  size: Math.round(content.length / 1024),
+                  defaultValue: "内容较大（约 {{size}} KB），为避免界面卡顿已暂停自动预览。",
+                })}
+              </p>
+              <button
+                type="button"
+                onClick={() => setRenderLargeContent(true)}
+                className="h-8 px-3 rounded-lg border border-paper-deep/45 text-[11px] text-ink-faint hover:text-bamboo hover:bg-bamboo-mist/50 transition-colors cursor-pointer"
+              >
+                {t("markdown.renderLargeContent", { defaultValue: "仍要渲染完整预览" })}
+              </button>
+            </div>
+          ) : (
+            <Markdown
+              remarkPlugins={renderHtml ? remarkPluginsWithHtml : remarkPlugins}
+              urlTransform={urlTransform}
+              rehypePlugins={rehypePluginsForContent}
+              components={components}
+            >
+              {content}
+            </Markdown>
+          )
         ) : (
           <p className="text-ink-ghost leading-[1.9]">
             {t("markdown.emptyHint", { defaultValue: "预览区会显示当前笔记内容" })}

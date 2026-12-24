@@ -103,4 +103,14 @@ describe("MarkdownPreview", () => {
       expect(markup).toContain('href="file:///D:/docs/%E7%AC%94%E8%AE%B0.md"');
     }
   });
+
+  test("pauses rendering for very large content until user confirms", () => {
+    const markup = renderToStaticMarkup(
+      <MarkdownPreview content={`# 标题\n${"a".repeat(250_001)}`} />,
+    );
+
+    expect(markup).toContain("内容较大");
+    expect(markup).toContain("仍要渲染完整预览");
+    expect(markup).not.toContain("<h1");
+  });
 });

@@ -1110,19 +1110,53 @@ impl NoteStore {
                 ));
             }
 
-            // Move all notes in this category to uncategorized (root)
+            // Move all notes in this category to uncategorized (root) 先全部搬完再删目录：
+            // 中途失败时若继续删目录，未搬走的笔记会跟着目录一起进回收站，等同丢失。
             let mut metadata_file = self.load_metadata()?;
+            let mut moved: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+            let mut failure: Option<AppError> = None;
+            for note in &metadata_file.notes {
+                if note.category != name {
+                    continue;
+                }
+                let old_path = category_path.join(&note.file_name);
+                if !old_path.exists() {
+                    continue;
+                }
+                let new_path = notes_dir.join(&note.file_name);
+                match fs::rename(&old_path, &new_path) {
+                    Ok(()) => moved.push((old_path, new_path)),
+                    Err(error) => {
+                        failure = Some(AppError::new(
+                            "categoryMoveFailed",
+                            format!("移动笔记「{}」失败：{error}", note.file_name),
+                        ));
+                        break;
+                    }
+                }
+            }
+
+            let rollback = |moved: &[(std::path::PathBuf, std::path::PathBuf)]| {
+                for (old_path, new_path) in moved.iter().rev() {
+                    let _ = fs::rename(new_path, old_path);
+                }
+            };
+
+            if let Some(error) = failure {
+                // 回滚已移动的文件，保持原分类结构不变，用户可重试
+                rollback(&moved);
+                return Err(error);
+            }
+
             for note in &mut metadata_file.notes {
                 if note.category == name {
-                    let old_path = category_path.join(&note.file_name);
-                    let new_path = notes_dir.join(&note.file_name);
-                    if old_path.exists() {
-                        fs::rename(&old_path, &new_path)?;
-                    }
                     note.category = String::new();
                 }
             }
-            self.save_metadata(&metadata_file)?;
+            if let Err(error) = self.save_metadata(&metadata_file) {
+                rollback(&moved);
+                return Err(error);
+            }
 
             // Move to recycle bin instead of permanent deletion.
             recycle_path(&category_path)?;
@@ -3239,5 +3273,71 @@ mod tests {
         let listed = store.list_notes().expect("list notes");
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].file_name, format!("{id}.md"));
+    }
+
+    #[test]
+    fn delete_category_moves_notes_to_root_and_removes_directory() {
+        let store = test_store("delete-category");
+        store.create_category("工作").expect("create category");
+        let note = store
+            .create_note(SaveNoteRequest {
+                title: "周报".into(),
+                content: "正文".into(),
+                category: "工作".into(),
+            })
+            .expect("create note");
+
+        store.delete_category("工作").expect("delete category");
+
+        let listed = store.list_notes().expect("list notes");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, note.id);
+        assert_eq!(listed[0].category, "");
+        assert!(store.notes_dir().join(&note.file_name).exists());
+        assert!(!store.notes_dir().join("工作").exists());
+    }
+
+    #[test]
+    fn delete_category_aborts_without_deleting_when_move_fails() {
+        let store = test_store("delete-category-rollback");
+        store.create_category("工作").expect("create category");
+        let first = store
+            .create_note(SaveNoteRequest {
+                title: "甲".into(),
+                content: "甲正文".into(),
+                category: "工作".into(),
+            })
+            .expect("create first");
+        let second = store
+            .create_note(SaveNoteRequest {
+                title: "乙".into(),
+                content: "乙正文".into(),
+                category: "工作".into(),
+            })
+            .expect("create second");
+
+        // 在根目录放一个同名目录，让第二个笔记的 rename 失败（Windows/macOS/Linux 均会失败）
+        fs::create_dir_all(store.notes_dir().join(&second.file_name)).expect("block target");
+
+        let error = store
+            .delete_category("工作")
+            .expect_err("delete should fail");
+        assert_eq!(error.code, "categoryMoveFailed");
+
+        // 分类目录与两篇笔记都还在，元数据未被改写
+        assert!(store.notes_dir().join("工作").exists());
+        assert!(store
+            .notes_dir()
+            .join("工作")
+            .join(&first.file_name)
+            .exists());
+        assert!(store
+            .notes_dir()
+            .join("工作")
+            .join(&second.file_name)
+            .exists());
+        let listed = store.list_notes().expect("list notes");
+        assert_eq!(listed.len(), 2);
+        assert!(listed.iter().all(|note| note.category == "工作"));
     }
 }
