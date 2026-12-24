@@ -71,7 +71,8 @@
     },
     "collapse": "Collapse",
     "expand": "Expand",
-    "codeCollapsed": "… Collapsed, click to expand"
+    "codeCollapsed": "… Collapsed, click to expand",
+    "copyTask": "Copy task"
   },
   "main": {
     "category": {
@@ -115,7 +116,8 @@
       "headingText": "Heading",
       "italicText": "Italic text",
       "listItem": "List item",
-      "quoteText": "Blockquote"
+      "quoteText": "Blockquote",
+      "taskItem": "Task item"
     },
     "search": {
       "empty": "No notes yet",
@@ -156,7 +158,8 @@
       "italic": "Italic",
       "ol": "Ordered list",
       "quote": "Blockquote",
-      "ul": "Unordered list"
+      "ul": "Unordered list",
+      "task": "Task list"
     },
     "window": {
       "close": "Close",

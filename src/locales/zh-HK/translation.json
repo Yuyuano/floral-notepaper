@@ -71,7 +71,8 @@
     },
     "collapse": "摺疊",
     "expand": "展開",
-    "codeCollapsed": "… 已摺疊，點擊展開"
+    "codeCollapsed": "… 已摺疊，點擊展開",
+    "copyTask": "複製任務內容"
   },
   "main": {
     "category": {
@@ -115,7 +116,8 @@
       "headingText": "標題",
       "italicText": "斜體文字",
       "listItem": "清單項目",
-      "quoteText": "引用文字"
+      "quoteText": "引用文字",
+      "taskItem": "待辦事項"
     },
     "search": {
       "empty": "還沒有筆記",
@@ -156,7 +158,8 @@
       "italic": "斜體",
       "ol": "有序清單",
       "quote": "引用",
-      "ul": "無序清單"
+      "ul": "無序清單",
+      "task": "任務清單"
     },
     "window": {
       "close": "關閉",

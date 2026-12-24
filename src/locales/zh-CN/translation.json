@@ -71,7 +71,8 @@
     },
     "collapse": "折叠",
     "expand": "展开",
-    "codeCollapsed": "… 已折叠，点击展开"
+    "codeCollapsed": "… 已折叠，点击展开",
+    "copyTask": "复制任务内容"
   },
   "main": {
     "category": {
@@ -115,7 +116,8 @@
       "headingText": "标题",
       "italicText": "斜体文本",
       "listItem": "列表项",
-      "quoteText": "引用文本"
+      "quoteText": "引用文本",
+      "taskItem": "待办事项"
     },
     "search": {
       "empty": "还没有笔记",
@@ -156,7 +158,8 @@
       "italic": "斜体",
       "ol": "有序列表",
       "quote": "引用",
-      "ul": "无序列表"
+      "ul": "无序列表",
+      "task": "任务列表"
     },
     "window": {
       "close": "关闭",
