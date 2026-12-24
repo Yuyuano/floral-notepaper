@@ -98,17 +98,18 @@ export function AiHistorySection() {
       </div>
 
       <div className="rounded-lg px-2.5 py-2 bg-paper-warm/45 border border-paper-deep/25 space-y-2">
-        <label className="flex items-center justify-between cursor-pointer">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={cleanup.enabled}
+          onClick={() => update({ enabled: !cleanup.enabled })}
+          className="flex w-full items-center justify-between text-left font-body cursor-pointer"
+        >
           <span className="text-[12px] text-ink-soft">
             {t("ai.historyCleanup.auto", { defaultValue: "自动清理旧记录" })}
           </span>
-          <input
-            type="checkbox"
-            checked={cleanup.enabled}
-            onChange={(event) => update({ enabled: event.target.checked })}
-            className="sr-only"
-          />
           <div
+            aria-hidden="true"
             className={`relative w-8 h-[18px] rounded-full transition-colors duration-250 ${
               cleanup.enabled ? "bg-bamboo" : "bg-paper-deep/50"
             }`}
@@ -119,7 +120,7 @@ export function AiHistorySection() {
               }`}
             />
           </div>
-        </label>
+        </button>
 
         <div
           className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11.5px] text-ink-soft ${
