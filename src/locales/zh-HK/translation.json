@@ -454,7 +454,8 @@
     "insertFinalNewline": "儲存時補齊末尾換行",
     "ctrlWheelZoom": "Ctrl+滾輪縮放字號",
     "codeWrap": "程式碼區塊自動換行",
-    "codeBlockLineNumbers": "程式碼區塊顯示行號"
+    "codeBlockLineNumbers": "程式碼區塊顯示行號",
+    "nameUntitledFromFirstLine": "無標題筆記按正文首行命名"
   },
   "tile": {
     "empty": "空"

@@ -473,7 +473,8 @@
     "insertFinalNewline": "Insert final newline on save",
     "ctrlWheelZoom": "Ctrl+wheel zoom font size",
     "codeWrap": "Wrap code blocks",
-    "codeBlockLineNumbers": "Show code block line numbers"
+    "codeBlockLineNumbers": "Show code block line numbers",
+    "nameUntitledFromFirstLine": "Name untitled notes after first line"
   },
   "tile": {
     "empty": "Empty"

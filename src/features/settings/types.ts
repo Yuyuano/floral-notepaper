@@ -29,6 +29,7 @@ export interface AppConfig {
   tileRenderMarkdown: boolean;
   renderHtmlMarkdown: boolean;
   splitScrollSync: boolean;
+  nameUntitledFromFirstLine: boolean;
   autoSaveOnFocusChange: boolean;
   trimTrailingWhitespace: boolean;
   insertFinalNewline: boolean;

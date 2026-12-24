@@ -473,7 +473,8 @@
     "insertFinalNewline": "保存时补齐末尾换行",
     "ctrlWheelZoom": "Ctrl+滚轮缩放字号",
     "codeWrap": "代码块自动换行",
-    "codeBlockLineNumbers": "代码块显示行号"
+    "codeBlockLineNumbers": "代码块显示行号",
+    "nameUntitledFromFirstLine": "无标题笔记按正文首行命名"
   },
   "tile": {
     "empty": "空"

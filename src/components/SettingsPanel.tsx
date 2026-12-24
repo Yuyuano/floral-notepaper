@@ -312,6 +312,13 @@ export function SettingsPanel({ config, onChange, onMigrateDataDir, onClose }: S
             onChange={(checked) => setConfigValue("insertFinalNewline", checked)}
           />
           <ToggleRow
+            label={t("settings.nameUntitledFromFirstLine", {
+              defaultValue: "无标题笔记按正文首行命名",
+            })}
+            checked={config.nameUntitledFromFirstLine ?? true}
+            onChange={(checked) => setConfigValue("nameUntitledFromFirstLine", checked)}
+          />
+          <ToggleRow
             label={t("settings.codeWrap", { defaultValue: "代码块自动换行" })}
             checked={config.codeWrap ?? true}
             onChange={(checked) => setConfigValue("codeWrap", checked)}
