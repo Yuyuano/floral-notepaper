@@ -75,7 +75,11 @@
     "collapse": "折叠",
     "expand": "展开",
     "codeCollapsed": "… 已折叠，点击展开",
-    "copyTask": "复制任务内容"
+    "copyTask": "复制任务内容",
+    "outline": "大纲",
+    "collapseOutlineHeading": "折叠 {{heading}}",
+    "expandOutlineHeading": "展开 {{heading}}",
+    "resizeOutline": "调整大纲宽度"
   },
   "main": {
     "category": {
@@ -477,7 +481,8 @@
     "ctrlWheelZoom": "Ctrl+滚轮缩放字号",
     "codeWrap": "代码块自动换行",
     "codeBlockLineNumbers": "代码块显示行号",
-    "nameUntitledFromFirstLine": "无标题笔记按正文首行命名"
+    "nameUntitledFromFirstLine": "无标题笔记按正文首行命名",
+    "splitPreviewFollowCaret": "分栏预览跟随光标"
   },
   "tile": {
     "empty": "空"

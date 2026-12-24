@@ -268,6 +268,11 @@ export function SettingsPanel({ config, onChange, onMigrateDataDir, onClose }: S
             checked={config.splitScrollSync ?? true}
             onChange={(checked) => setConfigValue("splitScrollSync", checked)}
           />
+          <ToggleRow
+            label={t("settings.splitPreviewFollowCaret", { defaultValue: "分栏预览跟随光标" })}
+            checked={config.splitPreviewFollowCaret ?? false}
+            onChange={(checked) => setConfigValue("splitPreviewFollowCaret", checked)}
+          />
         </section>
 
         <section className="space-y-2">

@@ -81,6 +81,8 @@ pub struct AppConfig {
     pub render_html_markdown: bool,
     #[serde(default = "default_split_scroll_sync")]
     pub split_scroll_sync: bool,
+    #[serde(default)]
+    pub split_preview_follow_caret: bool,
     #[serde(default = "default_name_untitled_from_first_line")]
     pub name_untitled_from_first_line: bool,
     #[serde(default)]
@@ -1209,6 +1211,7 @@ impl NoteStore {
             tile_render_markdown: false,
             render_html_markdown: false,
             split_scroll_sync: true,
+            split_preview_follow_caret: false,
             name_untitled_from_first_line: default_name_untitled_from_first_line(),
             auto_save_on_focus_change: false,
             trim_trailing_whitespace: default_trim_trailing_whitespace(),
@@ -2275,6 +2278,7 @@ mod tests {
             tile_render_markdown: false,
             render_html_markdown: false,
             split_scroll_sync: true,
+            split_preview_follow_caret: false,
             name_untitled_from_first_line: false,
             auto_save_on_focus_change: true,
             trim_trailing_whitespace: false,

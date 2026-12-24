@@ -75,7 +75,11 @@
     "collapse": "Collapse",
     "expand": "Expand",
     "codeCollapsed": "… Collapsed, click to expand",
-    "copyTask": "Copy task"
+    "copyTask": "Copy task",
+    "outline": "Outline",
+    "collapseOutlineHeading": "Collapse {{heading}}",
+    "expandOutlineHeading": "Expand {{heading}}",
+    "resizeOutline": "Resize outline"
   },
   "main": {
     "category": {
@@ -477,7 +481,8 @@
     "ctrlWheelZoom": "Ctrl+wheel zoom font size",
     "codeWrap": "Wrap code blocks",
     "codeBlockLineNumbers": "Show code block line numbers",
-    "nameUntitledFromFirstLine": "Name untitled notes after first line"
+    "nameUntitledFromFirstLine": "Name untitled notes after first line",
+    "splitPreviewFollowCaret": "Preview follows caret in split view"
   },
   "tile": {
     "empty": "Empty"

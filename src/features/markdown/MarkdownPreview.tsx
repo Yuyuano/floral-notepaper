@@ -1,24 +1,31 @@
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import type { InputHTMLAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import Markdown, { defaultUrlTransform } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import remarkCjkFriendly from "remark-cjk-friendly";
-import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import rehypeKatex from "rehype-katex";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import rehypeSlug from "rehype-slug";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Components, ExtraProps } from "react-markdown";
 import "katex/dist/katex.min.css";
-import remarkAlerts from "./remarkAlerts";
 import rehypeTaskLists from "./rehypeTaskLists";
 import { resolveMarkdownImageSrc } from "./imageSrc";
-import remarkImgHtml from "./remarkImgHtml";
 import { classifyMarkdownLink, type FileLinkTarget } from "./linkTarget";
+import { htmlPlugins, remarkPlugins, remarkPluginsWithHtml } from "./markdownPlugins";
+import {
+  getPreviewStructure,
+  rehypeSourceLocations,
+  sourceLocationAttributes,
+  type PreviewStructure,
+} from "./outline";
 
 // 与即时模式工具栏统一的图标（同 liveEditor/widgets.ts）。
 const COPY_SVG = (
@@ -86,12 +93,13 @@ function CodeBlock({
   language,
   codeWrap,
   showLineNumbers,
+  node,
 }: {
   children: React.ReactNode;
   language?: string;
   codeWrap: boolean;
   showLineNumbers: boolean;
-}) {
+} & ExtraProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -107,7 +115,7 @@ function CodeBlock({
   }, [codeText]);
 
   return (
-    <div className="markdown-code-block my-3 relative group">
+    <div {...sourceLocationAttributes(node)} className="markdown-code-block my-3 relative group">
       <pre
         className={`markdown-code-scroll m-0 px-4 pt-8 pb-3 rounded bg-paper-warm/80 ${
           codeWrap ? "whitespace-pre-wrap break-words" : "overflow-x-auto"
@@ -196,37 +204,12 @@ interface MarkdownPreviewProps {
   onContentChange?: (content: string) => void;
   // 点击指向本地文件的链接（相对/绝对路径、file:// URL）时回调，由宿主决定如何打开
   onOpenFileLink?: (target: FileLinkTarget) => void;
+  onStructureChange?: (structure: PreviewStructure) => void;
 }
 
 const TaskListContext = createContext<((offset: number, checked: boolean) => void) | undefined>(
   undefined,
 );
-
-// CJK 友好强调与删除线（**限制：**硬链接、~~删除：~~中文 之类全角标点紧邻汉字的情况）；与即时
-// 模式 lezer 侧的 cjkFriendlyEmphasis / cjkFriendlyStrikethrough（liveEditor/cjkEmphasis.ts）
-// 同一规格，两侧解析保持一致。两个插件都要放在 remarkGfm 之后。
-// 删除线只认 `~~`：与即时模式、Typora、Obsidian 一致，中文范围写法 `1~2 天，3~5 人` 也不会
-// 被误划线。两个删除线插件各自都会识别 `~`，所以 singleTilde: false 两处都要传，少一处就会回来。
-//
-// remarkImgHtml（mdast 阶段）：把仅含单个 <img> 的原始 HTML 节点转成 image 节点，
-// 让 <img> 与 Markdown 图片走同一条渲染路径，并带过拖拽手柄写下的宽度。只在
-// renderHtml 关闭时转换；开启时 rehype-raw + sanitize 会完整保留标签的全部属性。
-const remarkPlugins = [
-  [remarkGfm, { singleTilde: false }],
-  remarkMath,
-  remarkAlerts,
-  remarkCjkFriendly,
-  [remarkCjkFriendlyGfmStrikethrough, { singleTilde: false }],
-  [remarkImgHtml, { convertHtml: true }],
-] as Parameters<typeof Markdown>[0]["remarkPlugins"];
-const remarkPluginsWithHtml = [
-  [remarkGfm, { singleTilde: false }],
-  remarkMath,
-  remarkAlerts,
-  remarkCjkFriendly,
-  [remarkCjkFriendlyGfmStrikethrough, { singleTilde: false }],
-  [remarkImgHtml, { convertHtml: false }],
-] as Parameters<typeof Markdown>[0]["remarkPlugins"];
 
 // react-markdown 默认的 urlTransform 会清空 http(s)/mailto 等以外的所有协议，
 // 连本应用需要加载的 img src（粘贴的 data: 图片、file:、Tauri 的 asset:）也会被清空。
@@ -240,35 +223,11 @@ const urlTransform = (url: string, key: string): string => {
   if (key === "href" && /^file:\/\//i.test(url)) return url;
   return defaultUrlTransform(url);
 };
-const sanitizeSchema = {
-  ...defaultSchema,
-  tagNames: [...(defaultSchema.tagNames ?? []), "mark", "center", "font", "u", "abbr"],
-  attributes: {
-    ...defaultSchema.attributes,
-    "*": [
-      ...(defaultSchema.attributes?.["*"] ?? []),
-      "style",
-      "className",
-      "data-alert-type",
-      "dataAlertType",
-    ],
-    font: ["color", "size", "face"],
-    abbr: ["title"],
-  },
-  // 默认协议白名单不含 file，不放行的话 HTML 渲染模式下 file:// 链接会被剥掉 href
-  protocols: {
-    ...defaultSchema.protocols,
-    href: [...(defaultSchema.protocols?.href ?? []), "file"],
-  },
-};
-const rehypePluginsDefault = [rehypeKatex, rehypeSlug, rehypeTaskLists];
-const rehypePluginsWithHtml = [
-  rehypeRaw,
-  [rehypeSanitize, sanitizeSchema],
-  rehypeKatex,
-  rehypeSlug,
-  rehypeTaskLists,
-] as Parameters<typeof Markdown>[0]["rehypePlugins"];
+type RehypePlugins = NonNullable<Parameters<typeof Markdown>[0]["rehypePlugins"]>;
+const rehypePluginsDefault: RehypePlugins = [rehypeKatex, rehypeSlug, rehypeTaskLists];
+const rehypePluginsWithHtml: RehypePlugins = [...htmlPlugins, ...rehypePluginsDefault];
+const rehypePluginsWithLocations: RehypePlugins = [rehypeSourceLocations, ...rehypePluginsDefault];
+const rehypeHtmlWithLocations: RehypePlugins = [...htmlPlugins, ...rehypePluginsWithLocations];
 
 function AlertIcon({ type }: { type: string }) {
   switch (type) {
@@ -308,13 +267,7 @@ function AlertIcon({ type }: { type: string }) {
   }
 }
 
-function Blockquote({
-  children,
-  node,
-}: {
-  children?: React.ReactNode;
-  node?: { properties?: Record<string, unknown> };
-}) {
+function Blockquote({ children, node }: { children?: React.ReactNode } & ExtraProps) {
   const { t } = useTranslation();
   const alertType =
     ((node?.properties?.dataAlertType || node?.properties?.["data-alert-type"]) as string) ?? "";
@@ -328,7 +281,11 @@ function Blockquote({
     };
 
     return (
-      <div className={`markdown-alert markdown-alert-${alertType}`} role="note">
+      <div
+        {...sourceLocationAttributes(node)}
+        className={`markdown-alert markdown-alert-${alertType}`}
+        role="note"
+      >
         <p className="markdown-alert-title">
           <AlertIcon type={alertType} />
           {alertTitleMap[alertType] ?? alertType.toUpperCase()}
@@ -338,34 +295,57 @@ function Blockquote({
     );
   }
   return (
-    <blockquote className="border-l-2 border-bamboo/40 pl-4 my-3 text-ink-soft/80 italic leading-[1.9]">
+    <blockquote
+      {...sourceLocationAttributes(node)}
+      className="border-l-2 border-bamboo/40 pl-4 my-3 text-ink-soft/80 italic leading-[1.9]"
+    >
       {children}
     </blockquote>
   );
 }
 
 const staticComponents: Components = {
-  h1: ({ children, id }) => (
-    <h1 id={id} className="text-[1.57em] font-display font-bold text-ink mt-6 mb-4 tracking-wide">
+  h1: ({ children, id, node }) => (
+    <h1
+      id={id}
+      {...sourceLocationAttributes(node)}
+      className="text-[1.57em] font-display font-bold text-ink mt-6 mb-4 tracking-wide"
+    >
       {children}
     </h1>
   ),
-  h2: ({ children, id }) => (
-    <h2 id={id} className="text-[1.21em] font-display font-bold text-ink mt-7 mb-3 tracking-wide">
+  h2: ({ children, id, node }) => (
+    <h2
+      id={id}
+      {...sourceLocationAttributes(node)}
+      className="text-[1.21em] font-display font-bold text-ink mt-7 mb-3 tracking-wide"
+    >
       {children}
     </h2>
   ),
-  h3: ({ children, id }) => (
-    <h3 id={id} className="text-[1.07em] font-display font-bold text-ink mt-5 mb-2 tracking-wide">
+  h3: ({ children, id, node }) => (
+    <h3
+      id={id}
+      {...sourceLocationAttributes(node)}
+      className="text-[1.07em] font-display font-bold text-ink mt-5 mb-2 tracking-wide"
+    >
       {children}
     </h3>
   ),
-  h4: ({ children, id }) => (
-    <h4 id={id} className="text-[1em] font-display font-semibold text-ink mt-4 mb-2 tracking-wide">
+  h4: ({ children, id, node }) => (
+    <h4
+      id={id}
+      {...sourceLocationAttributes(node)}
+      className="text-[1em] font-display font-semibold text-ink mt-4 mb-2 tracking-wide"
+    >
       {children}
     </h4>
   ),
-  p: ({ children }) => <p className="text-ink-soft leading-[1.9]">{children}</p>,
+  p: ({ children, node }) => (
+    <p {...sourceLocationAttributes(node)} className="text-ink-soft leading-[1.9]">
+      {children}
+    </p>
+  ),
   strong: ({ children }) => <strong className="font-semibold text-ink">{children}</strong>,
   em: ({ children }) => <em className="italic text-bamboo-light">{children}</em>,
   blockquote: Blockquote,
@@ -389,8 +369,11 @@ const staticComponents: Components = {
     </ol>
   ),
   li: ListItem,
-  hr: () => (
-    <hr className="my-6 border-none h-px bg-gradient-to-r from-transparent via-paper-deep to-transparent" />
+  hr: ({ node }) => (
+    <hr
+      {...sourceLocationAttributes(node)}
+      className="my-6 border-none h-px bg-gradient-to-r from-transparent via-paper-deep to-transparent"
+    />
   ),
   code: ({ className, children }) => {
     // white-space 由外层 <pre> 决定（换行/横滚由 codeWrap 控制），此处不写死。
@@ -497,7 +480,11 @@ function ListItem({
 }: React.LiHTMLAttributes<HTMLLIElement> & ExtraProps) {
   const isTaskItem = Boolean(className?.includes("task-list-item"));
   if (!isTaskItem) {
-    return <li className="text-ink-soft leading-[1.9]">{children}</li>;
+    return (
+      <li {...sourceLocationAttributes(node)} className="text-ink-soft leading-[1.9]">
+        {children}
+      </li>
+    );
   }
 
   const checkedProp = node?.properties?.dataTaskChecked ?? node?.properties?.["data-task-checked"];
@@ -506,6 +493,7 @@ function ListItem({
 
   return (
     <li
+      {...sourceLocationAttributes(node)}
       className={`task-list-item relative text-ink-soft leading-[1.9] ${taskText ? "pr-6" : ""}`}
       data-task-checked={checkedProp === "true" ? "true" : "false"}
     >
@@ -547,8 +535,22 @@ export function MarkdownPreview({
   imageBaseDir,
   onContentChange,
   onOpenFileLink,
+  onStructureChange,
 }: MarkdownPreviewProps) {
   const { t } = useTranslation();
+  const previewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (onStructureChange && previewRef.current) {
+      onStructureChange(getPreviewStructure(previewRef.current, content));
+    }
+  }, [content, renderHtml, onStructureChange]);
+  const rehypePluginsForContent = onStructureChange
+    ? renderHtml
+      ? rehypeHtmlWithLocations
+      : rehypePluginsWithLocations
+    : renderHtml
+      ? rehypePluginsWithHtml
+      : rehypePluginsDefault;
   const components = useMemo<Components>(
     () => ({
       ...staticComponents,
@@ -585,7 +587,7 @@ export function MarkdownPreview({
           />
         );
       },
-      pre: ({ children }) => {
+      pre: ({ children, node }) => {
         // Extract language from the <code> element's className
         let language = "";
         if (
@@ -599,7 +601,12 @@ export function MarkdownPreview({
         }
 
         return (
-          <CodeBlock language={language} codeWrap={codeWrap} showLineNumbers={codeBlockLineNumbers}>
+          <CodeBlock
+            language={language}
+            codeWrap={codeWrap}
+            showLineNumbers={codeBlockLineNumbers}
+            node={node}
+          >
             {children}
           </CodeBlock>
         );
@@ -621,6 +628,7 @@ export function MarkdownPreview({
       }
     >
       <div
+        ref={previewRef}
         className="font-body editor-font markdown-selectable"
         style={{ fontSize: `${fontSize}px` }}
       >
@@ -628,7 +636,7 @@ export function MarkdownPreview({
           <Markdown
             remarkPlugins={renderHtml ? remarkPluginsWithHtml : remarkPlugins}
             urlTransform={urlTransform}
-            rehypePlugins={renderHtml ? rehypePluginsWithHtml : rehypePluginsDefault}
+            rehypePlugins={rehypePluginsForContent}
             components={components}
           >
             {content}

@@ -75,7 +75,11 @@
     "collapse": "摺疊",
     "expand": "展開",
     "codeCollapsed": "… 已摺疊，點擊展開",
-    "copyTask": "複製任務內容"
+    "copyTask": "複製任務內容",
+    "outline": "大綱",
+    "collapseOutlineHeading": "摺疊 {{heading}}",
+    "expandOutlineHeading": "展開 {{heading}}",
+    "resizeOutline": "調整大綱寬度"
   },
   "main": {
     "category": {
@@ -458,7 +462,8 @@
     "ctrlWheelZoom": "Ctrl+滾輪縮放字號",
     "codeWrap": "程式碼區塊自動換行",
     "codeBlockLineNumbers": "程式碼區塊顯示行號",
-    "nameUntitledFromFirstLine": "無標題筆記按正文首行命名"
+    "nameUntitledFromFirstLine": "無標題筆記按正文首行命名",
+    "splitPreviewFollowCaret": "分欄預覽跟隨游標"
   },
   "tile": {
     "empty": "空"
