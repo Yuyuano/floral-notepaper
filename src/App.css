@@ -296,7 +296,7 @@ input::placeholder {
 }
 
 /* 代码块悬浮工具栏（语言 · 复制 · 折叠）与行号 */
-.md-code-toolbar {
+.cm-md-code-toolbar {
   position: absolute;
   top: 0.4em;
   right: 0.75em;
@@ -306,13 +306,13 @@ input::placeholder {
   z-index: 2;
   user-select: none;
 }
-.md-code-lang {
+.cm-md-code-lang {
   font-family: var(--font-mono);
   font-size: 0.78em;
   color: var(--color-ink-faint);
   letter-spacing: 0.04em;
 }
-.md-code-btn {
+.cm-md-code-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -328,12 +328,12 @@ input::placeholder {
     color 0.15s ease,
     background 0.15s ease;
 }
-.md-code-btn:hover {
+.cm-md-code-btn:hover {
   opacity: 1;
   color: var(--color-ink-soft);
   background: color-mix(in srgb, var(--color-paper-deep) 55%, transparent);
 }
-.md-code-btn.is-copied {
+.cm-md-code-btn.is-copied {
   color: var(--color-bamboo);
   opacity: 1;
 }
