@@ -1,5 +1,6 @@
 pub mod ai;
 pub mod desktop;
+pub mod explorer;
 pub mod json_io;
 pub mod locales;
 pub mod search;
@@ -605,7 +606,14 @@ pub fn run() {
             ai::ai_classify_notes,
             ai::ai_list_models,
             ai::ai_test_connection,
-            search::notes_search
+            search::notes_search,
+            explorer::explorer_list_dir,
+            explorer::explorer_create_file,
+            explorer::explorer_create_dir,
+            explorer::explorer_rename,
+            explorer::explorer_delete,
+            explorer::explorer_move,
+            explorer::explorer_open_path
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -42,6 +42,7 @@ export interface AppConfig {
   codeBlockLineNumbers: boolean;
   editorFontMode: EditorFontMode;
   customFontPath: string;
+  explorerRootPath: string;
   surfaceWidth?: number;
   surfaceHeight?: number;
   toggleVisibilityShortcut: string;
