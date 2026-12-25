@@ -3449,7 +3449,7 @@ export function MainWindow({
           <div className="flex-1 flex flex-col min-w-0">
             {/* @container：按工具栏实际宽度（而非窗口宽度）做响应式，侧栏 / 设置面板展开时同样生效 */}
             <div className="@container flex items-center justify-between gap-2 px-4 h-10 border-b border-paper-deep/20 shrink-0 bg-paper/20 min-w-0">
-              <div className="flex items-center gap-1 min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0 [&>button]:whitespace-nowrap">
+              <div className="flex flex-1 items-center gap-1 min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0 [&>button]:whitespace-nowrap">
                 <button
                   onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
                   className="w-7 h-7 flex items-center justify-center rounded-lg text-ink-ghost hover:text-ink-faint hover:bg-paper-warm transition-all cursor-pointer"
@@ -3696,7 +3696,7 @@ export function MainWindow({
                 options={viewModeOptions}
                 value={viewMode}
                 onChange={changeViewMode}
-                className="shrink-0"
+                className="shrink-0 w-max"
                 buttonClassName="px-3 py-1 whitespace-nowrap @max-[520px]:px-2"
               />
             </div>
