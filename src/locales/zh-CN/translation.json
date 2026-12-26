@@ -605,6 +605,20 @@
       "testUnsaved": "（当前修改尚未保存）",
       "title": "AI 配置"
     },
+    "diff": {
+      "appliedHint": "应用后原文会自动存入「历史」，可随时查看或恢复",
+      "apply": "应用更改",
+      "cancel": "取消",
+      "cancelled": "已取消应用 AI 优化结果，原文未修改",
+      "contentLabel": "正文",
+      "fold": "展开 {{count}} 行未改动内容",
+      "noContentChange": "正文没有变化",
+      "optimized": "优化后",
+      "original": "原文",
+      "summary": "新增 {{added}} 行 · 删除 {{removed}} 行",
+      "title": "AI 优化结果对比",
+      "titleLabel": "标题"
+    },
     "done": "AI 优化完成，原文已存入「历史」，可随时查看或恢复",
     "empty": "笔记内容为空，无需优化",
     "history": {

@@ -586,6 +586,20 @@
       "testUnsaved": "（目前修改尚未儲存）",
       "title": "AI 配置"
     },
+    "diff": {
+      "appliedHint": "套用後原文會自動存入「歷史」，可隨時查看或還原",
+      "apply": "套用變更",
+      "cancel": "取消",
+      "cancelled": "已取消套用 AI 優化結果，原文未修改",
+      "contentLabel": "正文",
+      "fold": "展開 {{count}} 行未改動內容",
+      "noContentChange": "正文沒有變化",
+      "optimized": "優化後",
+      "original": "原文",
+      "summary": "新增 {{added}} 行 · 刪除 {{removed}} 行",
+      "title": "AI 優化結果對比",
+      "titleLabel": "標題"
+    },
     "done": "AI 優化完成，原文已存入「歷史」，可隨時查看或還原",
     "empty": "筆記內容為空，無需優化",
     "history": {

@@ -15,6 +15,7 @@ import {
   type AiSnapshot,
 } from "../features/ai/snapshots";
 import { getErrorMessage } from "../features/notes/api";
+import { AiDiffDialog, type AiOptimizeDiff } from "./AiDiffDialog";
 import { AiHistoryDialog, type PreviewOptions } from "./AiHistoryDialog";
 import { showToast } from "./Toast";
 
@@ -123,6 +124,7 @@ export function AiOptimizeControl({
   const [optimizeTitleDraft, setOptimizeTitleDraft] = useState(true);
   const [snapshotCount, setSnapshotCount] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [pendingDiff, setPendingDiff] = useState<AiOptimizeDiff | null>(null);
   const [panelPos, setPanelPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
 
   const anchorRef = useRef<HTMLDivElement>(null);
@@ -155,6 +157,15 @@ export function AiOptimizeControl({
     window.addEventListener(AI_HISTORY_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(AI_HISTORY_CHANGED_EVENT, refresh);
   }, [noteId]);
+
+  useEffect(() => {
+    if (!pendingDiff || pendingDiff.noteId === noteId) return;
+    setPendingDiff(null);
+    showToast(
+      t("ai.switched", { defaultValue: "已切换到其他笔记，本次优化结果已丢弃" }),
+      "warning",
+    );
+  }, [noteId, pendingDiff, t]);
 
   // 面板定位：挂到 body 上用 fixed 定位，避免被工具栏的 overflow / transform 裁切
   useLayoutEffect(() => {
@@ -248,26 +259,68 @@ export function AiOptimizeControl({
           showToast(t("ai.noChange", { defaultValue: "AI 认为当前排版无需调整" }), "info");
           return;
         }
-        addSnapshot(targetId, {
-          content: original,
-          title: originalTitle ?? undefined,
-          reason: "beforeAi",
+        setPendingDiff({
+          noteId: targetId,
+          originalTitle,
+          originalContent: original,
+          resultTitle: result.title,
+          resultContent: result.content,
         });
-        setSnapshotCount(countSnapshots(targetId));
-        if (titleChanged && result.title !== null) applyTitle(result.title);
-        if (contentChanged) applyContent(result.content);
-        showToast(
-          t("ai.done", { defaultValue: "AI 优化完成，原文已存入「历史」，可随时查看或恢复" }),
-          "info",
-        );
       } catch (error) {
         showToast(getErrorMessage(error));
       } finally {
         setRunning(false);
       }
     },
-    [applyContent, applyTitle, getContent, getTitle, onOpenAiSettings, running, settings, t],
+    [getContent, getTitle, onOpenAiSettings, running, settings, t],
   );
+
+  const handleApplyDiff = useCallback(() => {
+    const pending = pendingDiff;
+    if (!pending) return;
+    if (noteIdRef.current !== pending.noteId) {
+      setPendingDiff(null);
+      showToast(
+        t("ai.switched", { defaultValue: "已切换到其他笔记，本次优化结果已丢弃" }),
+        "warning",
+      );
+      return;
+    }
+    if (getContent() !== pending.originalContent || getTitle() !== pending.originalTitle) {
+      setPendingDiff(null);
+      showToast(
+        t("ai.changed", { defaultValue: "优化期间笔记内容被修改，已放弃本次结果，请重试" }),
+        "warning",
+      );
+      return;
+    }
+    const titleChanged =
+      pending.originalTitle !== null &&
+      pending.resultTitle !== null &&
+      pending.resultTitle !== pending.originalTitle;
+    const contentChanged = pending.resultContent !== pending.originalContent;
+    addSnapshot(pending.noteId, {
+      content: pending.originalContent,
+      title: pending.originalTitle ?? undefined,
+      reason: "beforeAi",
+    });
+    setSnapshotCount(countSnapshots(pending.noteId));
+    if (titleChanged && pending.resultTitle !== null) applyTitle(pending.resultTitle);
+    if (contentChanged) applyContent(pending.resultContent);
+    setPendingDiff(null);
+    showToast(
+      t("ai.done", { defaultValue: "AI 优化完成，原文已存入「历史」，可随时查看或恢复" }),
+      "info",
+    );
+  }, [applyContent, applyTitle, getContent, getTitle, pendingDiff, t]);
+
+  const handleCancelDiff = useCallback(() => {
+    setPendingDiff(null);
+    showToast(
+      t("ai.diff.cancelled", { defaultValue: "已取消应用 AI 优化结果，原文未修改" }),
+      "info",
+    );
+  }, [t]);
 
   // 恢复历史版本：先把当前内容存入历史（可撤回），再替换
   const handleRestore = useCallback(
@@ -383,6 +436,8 @@ export function AiOptimizeControl({
           </button>
         )}
       </div>
+
+      <AiDiffDialog pending={pendingDiff} onApply={handleApplyDiff} onCancel={handleCancelDiff} />
 
       <AiHistoryDialog
         open={historyOpen}

@@ -605,6 +605,20 @@
       "testUnsaved": " (changes not saved yet)",
       "title": "AI Config"
     },
+    "diff": {
+      "appliedHint": "The original will be saved to History after applying, so you can review or restore it anytime",
+      "apply": "Apply changes",
+      "cancel": "Cancel",
+      "cancelled": "Discarded the AI optimization result; the note was not changed",
+      "contentLabel": "Content",
+      "fold": "Show {{count}} unchanged lines",
+      "noContentChange": "No content changes",
+      "optimized": "Optimized",
+      "original": "Original",
+      "summary": "{{added}} lines added · {{removed}} lines removed",
+      "title": "AI optimization diff",
+      "titleLabel": "Title"
+    },
     "done": "AI optimization done. The original was saved to History and can be viewed or restored anytime",
     "empty": "The note is empty, nothing to optimize",
     "history": {
