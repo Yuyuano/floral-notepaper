@@ -16,6 +16,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Components, ExtraProps } from "react-markdown";
 import "katex/dist/katex.min.css";
+import rehypeParagraphSpacing from "./rehypeParagraphSpacing";
 import rehypeTaskLists from "./rehypeTaskLists";
 import { resolveMarkdownImageSrc } from "./imageSrc";
 import { classifyMarkdownLink, type FileLinkTarget } from "./linkTarget";
@@ -195,6 +196,9 @@ function extractText(node: React.ReactNode): string {
 interface MarkdownPreviewProps {
   content: string;
   fontSize?: number;
+  lineHeight?: number;
+  paragraphSpacing?: number;
+  preserveBlankLines?: boolean;
   renderHtml?: boolean;
   /** When false, code blocks scroll horizontally instead of wrapping (default: wrap). */
   codeWrap?: boolean;
@@ -267,6 +271,15 @@ function AlertIcon({ type }: { type: string }) {
   }
 }
 
+function paragraphStyle(node: ExtraProps["node"]) {
+  const gap = node?.data?.previewGap;
+  if (typeof gap !== "number" && !node?.data?.trimPreviewBottom) return;
+  return {
+    marginTop: typeof gap === "number" ? `${gap}lh` : undefined,
+    marginBottom: node?.data?.trimPreviewBottom ? 0 : undefined,
+  };
+}
+
 function Blockquote({ children, node }: { children?: React.ReactNode } & ExtraProps) {
   const { t } = useTranslation();
   const alertType =
@@ -296,8 +309,9 @@ function Blockquote({ children, node }: { children?: React.ReactNode } & ExtraPr
   }
   return (
     <blockquote
+      style={paragraphStyle(node)}
       {...sourceLocationAttributes(node)}
-      className="border-l-2 border-bamboo/40 pl-4 my-3 text-ink-soft/80 italic leading-[1.9]"
+      className="border-l-2 border-bamboo/40 pl-4 my-3 text-ink-soft/80 italic leading-[var(--preview-line-height)]"
     >
       {children}
     </blockquote>
@@ -342,7 +356,11 @@ const staticComponents: Components = {
     </h4>
   ),
   p: ({ children, node }) => (
-    <p {...sourceLocationAttributes(node)} className="text-ink-soft leading-[1.9]">
+    <p
+      style={paragraphStyle(node)}
+      {...sourceLocationAttributes(node)}
+      className="text-ink-soft leading-[var(--preview-line-height)]"
+    >
       {children}
     </p>
   ),
@@ -355,8 +373,8 @@ const staticComponents: Components = {
       <ul
         className={
           isTaskList
-            ? "contains-task-list text-ink-soft leading-[1.9] list-none pl-0"
-            : "ml-4 text-ink-soft leading-[1.9] list-disc list-outside marker:text-bamboo/40"
+            ? "contains-task-list text-ink-soft leading-[var(--preview-line-height)] list-none pl-0"
+            : "ml-4 text-ink-soft leading-[var(--preview-line-height)] list-disc list-outside marker:text-bamboo/40"
         }
       >
         {children}
@@ -364,7 +382,7 @@ const staticComponents: Components = {
     );
   },
   ol: ({ children }) => (
-    <ol className="ml-4 text-ink-soft leading-[1.9] list-decimal list-outside marker:text-bamboo/50 marker:font-mono marker:text-[0.85em]">
+    <ol className="ml-4 text-ink-soft leading-[var(--preview-line-height)] list-decimal list-outside marker:text-bamboo/50 marker:font-mono marker:text-[0.85em]">
       {children}
     </ol>
   ),
@@ -481,7 +499,10 @@ function ListItem({
   const isTaskItem = Boolean(className?.includes("task-list-item"));
   if (!isTaskItem) {
     return (
-      <li {...sourceLocationAttributes(node)} className="text-ink-soft leading-[1.9]">
+      <li
+        {...sourceLocationAttributes(node)}
+        className="text-ink-soft leading-[var(--preview-line-height)]"
+      >
         {children}
       </li>
     );
@@ -494,7 +515,7 @@ function ListItem({
   return (
     <li
       {...sourceLocationAttributes(node)}
-      className={`task-list-item relative text-ink-soft leading-[1.9] ${taskText ? "pr-6" : ""}`}
+      className={`task-list-item relative text-ink-soft leading-[var(--preview-line-height)] ${taskText ? "pr-6" : ""}`}
       data-task-checked={checkedProp === "true" ? "true" : "false"}
     >
       {children}
@@ -533,6 +554,9 @@ const LARGE_PREVIEW_THRESHOLD = 250_000;
 export function MarkdownPreview({
   content,
   fontSize = 14,
+  lineHeight = 1.9,
+  paragraphSpacing = 0,
+  preserveBlankLines = false,
   renderHtml = false,
   codeWrap = true,
   codeBlockLineNumbers = false,
@@ -554,13 +578,17 @@ export function MarkdownPreview({
       onStructureChange(getPreviewStructure(previewRef.current, content));
     }
   }, [content, renderHtml, onStructureChange, deferLargeRender]);
-  const rehypePluginsForContent = onStructureChange
-    ? renderHtml
-      ? rehypeHtmlWithLocations
-      : rehypePluginsWithLocations
-    : renderHtml
-      ? rehypePluginsWithHtml
-      : rehypePluginsDefault;
+  const rehypePluginsForContent = useMemo<RehypePlugins>(() => {
+    const base = onStructureChange
+      ? renderHtml
+        ? rehypeHtmlWithLocations
+        : rehypePluginsWithLocations
+      : renderHtml
+        ? rehypePluginsWithHtml
+        : rehypePluginsDefault;
+    if (!paragraphSpacing && !preserveBlankLines) return base;
+    return [...base, [rehypeParagraphSpacing, paragraphSpacing, preserveBlankLines]];
+  }, [onStructureChange, renderHtml, paragraphSpacing, preserveBlankLines]);
   const components = useMemo<Components>(
     () => ({
       ...staticComponents,
@@ -640,7 +668,9 @@ export function MarkdownPreview({
       <div
         ref={previewRef}
         className="font-body editor-font markdown-selectable"
-        style={{ fontSize: `${fontSize}px` }}
+        style={
+          { fontSize: `${fontSize}px`, "--preview-line-height": lineHeight } as React.CSSProperties
+        }
       >
         {content.trim() ? (
           deferLargeRender ? (
@@ -670,7 +700,7 @@ export function MarkdownPreview({
             </Markdown>
           )
         ) : (
-          <p className="text-ink-ghost leading-[1.9]">
+          <p className="text-ink-ghost leading-[var(--preview-line-height)]">
             {t("markdown.emptyHint", { defaultValue: "预览区会显示当前笔记内容" })}
           </p>
         )}

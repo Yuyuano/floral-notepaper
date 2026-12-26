@@ -13,6 +13,9 @@ import { SlidingButtonGroup } from "./SlidingButtonGroup";
 
 export interface PreviewOptions {
   fontSize?: number;
+  previewLineHeight?: number;
+  previewParagraphSpacing?: number;
+  preserveBlankLines?: boolean;
   renderHtml?: boolean;
   codeWrap?: boolean;
   codeBlockLineNumbers?: boolean;
@@ -272,6 +275,9 @@ export function AiHistoryDialog({
                 <MarkdownPreview
                   content={shownContent}
                   fontSize={previewOptions?.fontSize ?? 14}
+                  lineHeight={previewOptions?.previewLineHeight}
+                  paragraphSpacing={previewOptions?.previewParagraphSpacing}
+                  preserveBlankLines={previewOptions?.preserveBlankLines}
                   renderHtml={previewOptions?.renderHtml ?? false}
                   codeWrap={previewOptions?.codeWrap}
                   codeBlockLineNumbers={previewOptions?.codeBlockLineNumbers}

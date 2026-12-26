@@ -47,6 +47,12 @@ pub struct AppConfig {
     pub theme: String,
     #[serde(default = "default_font_size")]
     pub font_size: u32,
+    #[serde(default = "default_preview_line_height")]
+    pub preview_line_height: f64,
+    #[serde(default)]
+    pub preview_paragraph_spacing: f64,
+    #[serde(default)]
+    pub preserve_blank_lines: bool,
     #[serde(default = "default_surface_font_size")]
     pub surface_font_size: u32,
     #[serde(default = "default_tab_indent_size")]
@@ -1232,6 +1238,9 @@ impl NoteStore {
             tile_color_mode: default_tile_color_mode(),
             theme: default_theme(),
             font_size: default_font_size(),
+            preview_line_height: default_preview_line_height(),
+            preview_paragraph_spacing: 0.0,
+            preserve_blank_lines: false,
             surface_font_size: default_surface_font_size(),
             tab_indent_size: default_tab_indent_size(),
             external_file_auto_save: default_external_file_auto_save(),
@@ -2011,6 +2020,10 @@ fn default_theme() -> String {
     "system".into()
 }
 
+fn default_preview_line_height() -> f64 {
+    1.9
+}
+
 fn default_font_size() -> u32 {
     14
 }
@@ -2270,6 +2283,10 @@ mod tests {
         assert!(!default_config.tile_save_returns_to_pin);
         assert_eq!(default_config.theme, "system");
         assert_eq!(default_config.locale, "zh-CN");
+        assert_eq!(default_config.font_size, 14);
+        assert_eq!(default_config.preview_line_height, 1.9);
+        assert_eq!(default_config.preview_paragraph_spacing, 0.0);
+        assert!(!default_config.preserve_blank_lines);
         assert_eq!(default_config.tab_indent_size, 4);
         assert!(!default_config.auto_save_on_focus_change);
         assert!(default_config.trim_trailing_whitespace);
@@ -2301,6 +2318,9 @@ mod tests {
             tile_color_mode: "custom".into(),
             theme: "dark".into(),
             font_size: 16,
+            preview_line_height: 1.6,
+            preview_paragraph_spacing: 1.0,
+            preserve_blank_lines: true,
             surface_font_size: 16,
             tab_indent_size: 2,
             external_file_auto_save: true,

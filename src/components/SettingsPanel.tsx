@@ -409,6 +409,38 @@ export function SettingsPanel({ config, onChange, onMigrateDataDir, onClose }: S
 
         <section className="space-y-2">
           <label className="block text-[11px] font-body text-ink-faint">
+            {t("settings.previewLineHeight", { defaultValue: "预览行高（倍）" })}
+          </label>
+          <SlidingButtonGroup
+            options={[1.4, 1.6, 1.9, 2.2].map((value) => ({
+              value: String(value),
+              label: String(value),
+            }))}
+            value={String(config.previewLineHeight ?? 1.9)}
+            onChange={(value) => setConfigValue("previewLineHeight", Number(value))}
+          />
+          <label className="block text-[11px] font-body text-ink-faint">
+            {t("settings.previewParagraphSpacing", {
+              defaultValue: "预览段落和引用间距（行）",
+            })}
+          </label>
+          <SlidingButtonGroup
+            options={[0, 0.5, 1, 1.5, 2].map((value) => ({
+              value: String(value),
+              label: String(value),
+            }))}
+            value={String(config.previewParagraphSpacing ?? 0)}
+            onChange={(value) => setConfigValue("previewParagraphSpacing", Number(value))}
+          />
+          <ToggleRow
+            label={t("settings.preserveBlankLines", { defaultValue: "保留段落间额外的空行" })}
+            checked={config.preserveBlankLines ?? false}
+            onChange={(checked) => setConfigValue("preserveBlankLines", checked)}
+          />
+        </section>
+
+        <section className="space-y-2">
+          <label className="block text-[11px] font-body text-ink-faint">
             {t("settings.tabIndentSize", { defaultValue: "Tab 缩进宽度" })}
           </label>
           <div className="flex items-center gap-3 h-9 rounded-lg px-2.5 bg-paper-warm/45 border border-paper-deep/25">

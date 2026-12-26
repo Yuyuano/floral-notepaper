@@ -2559,6 +2559,9 @@ export function MainWindow({
     scheduleScrollMeasurement,
     selectedId,
     settingsConfig?.fontSize,
+    settingsConfig?.previewLineHeight,
+    settingsConfig?.previewParagraphSpacing,
+    settingsConfig?.preserveBlankLines,
     settingsConfig?.renderHtmlMarkdown,
     splitRatio,
     viewMode,
@@ -3701,6 +3704,9 @@ export function MainWindow({
                   compactLabelClass="@max-[620px]:hidden"
                   previewOptions={{
                     fontSize: settingsConfig?.fontSize ?? 14,
+                    previewLineHeight: settingsConfig?.previewLineHeight,
+                    previewParagraphSpacing: settingsConfig?.previewParagraphSpacing,
+                    preserveBlankLines: settingsConfig?.preserveBlankLines,
                     renderHtml: settingsConfig?.renderHtmlMarkdown ?? false,
                     codeWrap: settingsConfig?.codeWrap ?? true,
                     codeBlockLineNumbers: settingsConfig?.codeBlockLineNumbers ?? false,
@@ -4008,6 +4014,9 @@ export function MainWindow({
                         content={deferredContent}
                         onContentChange={selectedId ? handlePreviewContentChange : undefined}
                         fontSize={settingsConfig?.fontSize ?? 14}
+                        lineHeight={settingsConfig?.previewLineHeight}
+                        paragraphSpacing={settingsConfig?.previewParagraphSpacing}
+                        preserveBlankLines={settingsConfig?.preserveBlankLines}
                         renderHtml={settingsConfig?.renderHtmlMarkdown ?? false}
                         codeWrap={settingsConfig?.codeWrap ?? true}
                         codeBlockLineNumbers={settingsConfig?.codeBlockLineNumbers ?? false}
