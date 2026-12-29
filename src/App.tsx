@@ -11,15 +11,16 @@ import { applyTheme, watchSystemTheme } from "./features/settings/theme";
 import { applyEditorFont, normalizeEditorFontMode } from "./features/settings/editorFont";
 import type { AppConfig, ThemeOption } from "./features/settings/types";
 import { useSmoothScrolling } from "./features/editor/smoothScroll";
+import { applySpaceTabIndent } from "./features/editor/tabIndent";
 import { getInitialRoute } from "./features/windows/windowRoutes";
 import { syncLanguage } from "./locales";
 import { listen } from "@tauri-apps/api/event";
 
 function applyDocumentEditorConfig(config: AppConfig) {
-  document.documentElement.style.setProperty(
-    "--tab-indent-size",
-    String(config.tabIndentSize ?? 4),
-  );
+  const tabIndentSize = config.tabIndentSize ?? 4;
+  document.documentElement.style.setProperty("--tab-indent-size", String(tabIndentSize));
+  document.documentElement.dataset.tabInsertSpaces = config.tabInsertSpaces ? "true" : "false";
+  document.documentElement.dataset.tabIndentSize = String(tabIndentSize);
   applyEditorFont({
     editorFontMode: normalizeEditorFontMode(config.editorFontMode),
     customFontPath: config.customFontPath ?? "",
@@ -71,6 +72,19 @@ function App() {
       const target = event.target;
       if (!(target instanceof HTMLTextAreaElement)) return;
       if (target.dataset.tabIndent !== "true") return;
+      if (
+        event.key === "Tab" &&
+        document.documentElement.dataset.tabInsertSpaces === "true" &&
+        !event.metaKey &&
+        !event.altKey &&
+        !event.ctrlKey
+      ) {
+        const indentSize = Number(document.documentElement.dataset.tabIndentSize) || 4;
+        applySpaceTabIndent(target, indentSize, event.shiftKey);
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       tabToIndentListener(event);
     };
     window.addEventListener("keydown", handleTab, true);

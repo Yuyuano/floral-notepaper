@@ -123,6 +123,7 @@
       "boldText": "粗體文字",
       "codeText": "程式碼",
       "headingText": "標題",
+      "highlightText": "高亮文字",
       "italicText": "斜體文字",
       "listItem": "清單項目",
       "quoteText": "引用文字",
@@ -162,6 +163,7 @@
       "bold": "粗體",
       "code": "程式碼",
       "heading": "標題",
+      "highlight": "高亮",
       "hr": "分隔線",
       "inlineMath": "行內公式",
       "italic": "斜體",
@@ -247,7 +249,8 @@
       "enUS": "English",
       "label": "語言",
       "zhCN": "簡體中文",
-      "zhHK": "繁體中文"
+      "zhHK": "繁體中文",
+      "jaJP": "日本語"
     },
     "dataDir": "數據目錄",
     "openAtCursor": "快捷鍵開啟時跟隨滑鼠位置",
@@ -256,7 +259,9 @@
     "previewLineHeight": "預覽行高（倍）",
     "previewParagraphSpacing": "預覽段落和引用間距（行）",
     "preserveBlankLines": "保留段落間額外的空行",
+    "softLineBreaks": "單換行渲染為換行",
     "tabIndentSize": "Tab 縮排寬度",
+    "tabInsertSpaces": "Tab 鍵插入空格",
     "selectFolder": "選擇資料夾",
     "shortcut": {
       "cancelHint": "Esc 取消",
@@ -656,6 +661,16 @@
     "stylePlaceholder": "例如：標題簡短一些，多用列表，指令都放進程式碼區塊，不要用表格……\n留空則使用預設的規範排版。",
     "styleTitle": "優化風格",
     "switched": "已切換到其他筆記，本次優化結果已捨棄"
+  },
+  "find": {
+    "placeholder": "尋找…",
+    "noMatch": "無符合",
+    "prev": "上一個",
+    "next": "下一個",
+    "close": "關閉尋找",
+    "replacePlaceholder": "取代為…",
+    "replace": "取代",
+    "replaceAll": "全部取代"
   },
   "explorer": {
     "title": "資源管理器",

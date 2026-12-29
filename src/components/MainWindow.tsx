@@ -17,6 +17,9 @@ import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { exportMarkdownNote, importMarkdownNote } from "../features/importExport/api";
 import { applyTaskListFormat, handleListEnterKeyDown } from "../features/editor/listContinuation";
+import { replaceAllMatches, replaceMatch, useTextSearch } from "../features/search/useTextSearch";
+import { toggleHighlightSelection } from "../features/markdown/highlightSelection";
+import { FindBar } from "./FindBar";
 import { MarkdownPreviewPane } from "../features/markdown/MarkdownPreviewPane";
 import { MarkdownOutline } from "../features/markdown/MarkdownOutline";
 import { useMarkdownNavigation } from "../features/markdown/useMarkdownNavigation";
@@ -163,6 +166,7 @@ interface CategoryMenuState {
 type FormatAction =
   | "bold"
   | "italic"
+  | "highlight"
   | "heading"
   | "hr"
   | "ul"
@@ -207,6 +211,14 @@ function applyFormat(
       result = before + wrapped + after;
       cursorStart = start + 1;
       cursorEnd = cursorStart + (selected || fallback).length;
+      break;
+    }
+    case "highlight": {
+      const fallback = translate("main.formatSample.highlightText", { defaultValue: "高亮文本" });
+      const edit = toggleHighlightSelection(value, start, end, fallback);
+      result = edit.result;
+      cursorStart = edit.cursorStart;
+      cursorEnd = edit.cursorEnd;
       break;
     }
     case "heading": {
@@ -488,6 +500,8 @@ export function MainWindow({
   const { popupRef: categoryMenuRef, popupPosition: categoryMenuPosition } =
     useViewportPopupPosition(categoryMenu, categoryMenuConfirmDelete);
   const contentRef = useRef<HTMLTextAreaElement>(null);
+  const find = useTextSearch(content, contentRef);
+  const [replacement, setReplacement] = useState("");
   const titleInputRef = useRef<HTMLInputElement>(null);
   const wysiwygHandleRef = useRef<WysiwygEditorHandle | null>(null);
   const windowLabelRef = useRef("main");
@@ -549,6 +563,14 @@ export function MainWindow({
   const isExternalRef = useRef(isExternal);
   isExternalRef.current = isExternal;
 
+  // 外部 md 文件里的相对路径图片，按该文件所在目录解析
+  const externalFileDir = useMemo(() => {
+    if (!selectedExternalFile) return undefined;
+    const normalized = selectedExternalFile.filePath.replace(/\\/g, "/");
+    const idx = normalized.lastIndexOf("/");
+    return idx >= 0 ? normalized.slice(0, idx) : undefined;
+  }, [selectedExternalFile]);
+
   const noteMenuTarget = useMemo(
     () => notes.find((note) => note.id === noteMenu?.noteId) ?? null,
     [noteMenu?.noteId, notes],
@@ -579,6 +601,12 @@ export function MainWindow({
         title: t("main.toolbar.italic", { defaultValue: "斜体" }),
         style: "italic",
         action: "italic",
+      },
+      {
+        label: "==",
+        title: t("main.toolbar.highlight", { defaultValue: "高亮" }),
+        style: "font-mono text-[9px]",
+        action: "highlight",
       },
       {
         label: "H",
@@ -1486,6 +1514,38 @@ export function MainWindow({
   }, [saveCurrentNote]);
 
   useEffect(() => {
+    function handleFindKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "f" && key !== "h") return;
+      if (!selectedId || (viewMode !== "edit" && viewMode !== "split")) return;
+      if (settingsOpen || aboutOpen) return;
+      event.preventDefault();
+      if (!find.isOpen) {
+        find.open();
+        return;
+      }
+      const selector =
+        key === "h" ? '[data-find-replace-input="true"]' : '[data-find-input="true"]';
+      document.querySelector<HTMLInputElement>(selector)?.focus();
+    }
+
+    document.addEventListener("keydown", handleFindKeyDown);
+    return () => document.removeEventListener("keydown", handleFindKeyDown);
+  }, [aboutOpen, find.isOpen, find.open, selectedId, settingsOpen, viewMode]);
+
+  useEffect(() => {
+    if (viewMode !== "edit" && viewMode !== "split") {
+      find.close();
+    }
+  }, [find.close, viewMode]);
+
+  useEffect(() => {
+    find.close();
+    setReplacement("");
+  }, [find.close, selectedId]);
+
+  useEffect(() => {
     if (!selectedId || saveState !== "dirty") return undefined;
     if (isExternal) {
       if (!settingsConfig?.externalFileAutoSave) return undefined;
@@ -1511,13 +1571,20 @@ export function MainWindow({
   ]);
 
   const handleNewNote = async () => {
+    setIsLoading(true);
     await saveCurrentNote();
     try {
       const note = await createNote({ title: "", content: "", category: activeCategory });
       replaceNoteMetadata(note);
       applyNote(note);
+      // 切换到新笔记时重置预览区滚动位置
+      if (previewScrollRef.current) {
+        previewScrollRef.current.scrollTop = 0;
+      }
     } catch (error) {
       showToast(getErrorMessage(error));
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -2244,6 +2311,34 @@ export function MainWindow({
     [deferredContent, markDirty],
   );
 
+  const handleFindReplace = () => {
+    const match = find.matches[find.currentIndex];
+    if (!match) return;
+    const nextContent = replaceMatch(content, match, replacement);
+    contentValueRef.current = nextContent;
+    setContent(nextContent);
+    markDirty();
+    scheduleCaretSync();
+    const cursor = match.start + replacement.length;
+    requestAnimationFrame(() => {
+      const textarea = contentRef.current;
+      if (!textarea) return;
+      textarea.focus();
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleFindReplaceAll = () => {
+    if (!find.query.trim() || find.matchCount === 0) return;
+    const nextContent = replaceAllMatches(content, find.query, replacement);
+    if (nextContent === content) return;
+    contentValueRef.current = nextContent;
+    setContent(nextContent);
+    markDirty();
+    scheduleCaretSync();
+    find.close();
+  };
+
   // AI 优化 / 回档：读取最新内容、整体替换编辑器内容。
   const getEditorContent = useCallback(() => contentValueRef.current, []);
   const replaceEditorContent = (next: string) => {
@@ -2562,6 +2657,7 @@ export function MainWindow({
     settingsConfig?.previewLineHeight,
     settingsConfig?.previewParagraphSpacing,
     settingsConfig?.preserveBlankLines,
+    settingsConfig?.softLineBreaks,
     settingsConfig?.renderHtmlMarkdown,
     splitRatio,
     viewMode,
@@ -3707,6 +3803,7 @@ export function MainWindow({
                     previewLineHeight: settingsConfig?.previewLineHeight,
                     previewParagraphSpacing: settingsConfig?.previewParagraphSpacing,
                     preserveBlankLines: settingsConfig?.preserveBlankLines,
+                    softLineBreaks: settingsConfig?.softLineBreaks ?? false,
                     renderHtml: settingsConfig?.renderHtmlMarkdown ?? false,
                     codeWrap: settingsConfig?.codeWrap ?? true,
                     codeBlockLineNumbers: settingsConfig?.codeBlockLineNumbers ?? false,
@@ -3880,7 +3977,7 @@ export function MainWindow({
                 </Suspense>
               )}
               <div
-                key={viewMode}
+                key={`${viewMode}-${selectedId ?? "none"}`}
                 ref={splitContainerRef}
                 className="flex-1 flex min-h-0 min-w-0 animate-view-fade"
               >
@@ -3919,6 +4016,22 @@ export function MainWindow({
                             </button>
                           ))}
                         </div>
+
+                        {find.isOpen && (
+                          <FindBar
+                            query={find.query}
+                            matchCount={find.matchCount}
+                            currentIndex={find.currentIndex}
+                            replacement={replacement}
+                            onQueryChange={find.setQuery}
+                            onReplacementChange={setReplacement}
+                            onFindPrev={find.findPrev}
+                            onFindNext={find.findNext}
+                            onReplace={handleFindReplace}
+                            onReplaceAll={handleFindReplaceAll}
+                            onClose={find.close}
+                          />
+                        )}
 
                         <div className="flex-1 overflow-hidden px-5 pb-4">
                           <textarea
@@ -4017,10 +4130,12 @@ export function MainWindow({
                         lineHeight={settingsConfig?.previewLineHeight}
                         paragraphSpacing={settingsConfig?.previewParagraphSpacing}
                         preserveBlankLines={settingsConfig?.preserveBlankLines}
+                        softLineBreaks={settingsConfig?.softLineBreaks ?? false}
                         renderHtml={settingsConfig?.renderHtmlMarkdown ?? false}
                         codeWrap={settingsConfig?.codeWrap ?? true}
                         codeBlockLineNumbers={settingsConfig?.codeBlockLineNumbers ?? false}
                         imageBaseDir={imageBaseDir ?? undefined}
+                        externalFileDir={externalFileDir}
                         onOpenFileLink={handleOpenFileLink}
                         onStructureChange={receivePreviewStructure}
                       />

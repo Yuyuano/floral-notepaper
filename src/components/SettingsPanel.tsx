@@ -437,6 +437,11 @@ export function SettingsPanel({ config, onChange, onMigrateDataDir, onClose }: S
             checked={config.preserveBlankLines ?? false}
             onChange={(checked) => setConfigValue("preserveBlankLines", checked)}
           />
+          <ToggleRow
+            label={t("settings.softLineBreaks", { defaultValue: "单换行渲染为换行" })}
+            checked={config.softLineBreaks ?? false}
+            onChange={(checked) => setConfigValue("softLineBreaks", checked)}
+          />
         </section>
 
         <section className="space-y-2">
@@ -457,6 +462,11 @@ export function SettingsPanel({ config, onChange, onMigrateDataDir, onClose }: S
               {config.tabIndentSize ?? 4}
             </span>
           </div>
+          <ToggleRow
+            label={t("settings.tabInsertSpaces", { defaultValue: "Tab 键插入空格" })}
+            checked={config.tabInsertSpaces ?? false}
+            onChange={(checked) => setConfigValue("tabInsertSpaces", checked)}
+          />
         </section>
 
         <section className="space-y-2">
@@ -833,9 +843,10 @@ function ShortcutRecorder({ value, onChange }: ShortcutRecorderProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const clearShortcut = () => {
-    // 显式清除会保存为空值，后端据此注销旧的全局快捷键绑定。
-    recorder.cancelRecording();
+    // 先更新配置再停止录制，避免 stop_shortcut_recording
+    // 从旧状态重新注册已被清除的快捷键。
     onChange("");
+    recorder.cancelRecording();
     markShortcutCleared();
   };
 

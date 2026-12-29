@@ -16,6 +16,7 @@ export interface PreviewOptions {
   previewLineHeight?: number;
   previewParagraphSpacing?: number;
   preserveBlankLines?: boolean;
+  softLineBreaks?: boolean;
   renderHtml?: boolean;
   codeWrap?: boolean;
   codeBlockLineNumbers?: boolean;
@@ -278,6 +279,7 @@ export function AiHistoryDialog({
                   lineHeight={previewOptions?.previewLineHeight}
                   paragraphSpacing={previewOptions?.previewParagraphSpacing}
                   preserveBlankLines={previewOptions?.preserveBlankLines}
+                  softLineBreaks={previewOptions?.softLineBreaks}
                   renderHtml={previewOptions?.renderHtml ?? false}
                   codeWrap={previewOptions?.codeWrap}
                   codeBlockLineNumbers={previewOptions?.codeBlockLineNumbers}

@@ -123,6 +123,7 @@
       "boldText": "Bold text",
       "codeText": "Code",
       "headingText": "Heading",
+      "highlightText": "Highlighted text",
       "italicText": "Italic text",
       "listItem": "List item",
       "quoteText": "Blockquote",
@@ -162,6 +163,7 @@
       "bold": "Bold",
       "code": "Code",
       "heading": "Heading",
+      "highlight": "Highlight",
       "hr": "Horizontal rule",
       "inlineMath": "Inline math",
       "italic": "Italic",
@@ -247,7 +249,8 @@
       "enUS": "English",
       "label": "Language",
       "zhCN": "简体中文",
-      "zhHK": "繁體中文"
+      "zhHK": "繁體中文",
+      "jaJP": "日本語"
     },
     "dataDir": "Data directory",
     "openAtCursor": "Open near cursor with shortcut",
@@ -256,7 +259,9 @@
     "previewLineHeight": "Preview line height",
     "previewParagraphSpacing": "Preview paragraph and quote spacing (lines)",
     "preserveBlankLines": "Keep extra blank lines between paragraphs",
+    "softLineBreaks": "Render single line breaks as line breaks",
     "tabIndentSize": "Tab indent width",
+    "tabInsertSpaces": "Insert spaces when pressing Tab",
     "selectFolder": "Select Folder",
     "shortcut": {
       "cancelHint": "Esc to cancel",
@@ -675,6 +680,16 @@
     "stylePlaceholder": "e.g. Keep headings short, prefer lists, put commands in code blocks, no tables…\nLeave empty to use the default clean layout.",
     "styleTitle": "Optimization style",
     "switched": "You switched to another note, so this result was discarded"
+  },
+  "find": {
+    "placeholder": "Find…",
+    "noMatch": "No matches",
+    "prev": "Previous",
+    "next": "Next",
+    "close": "Close find",
+    "replacePlaceholder": "Replace with…",
+    "replace": "Replace",
+    "replaceAll": "Replace all"
   },
   "explorer": {
     "title": "Explorer",

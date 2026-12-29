@@ -572,6 +572,7 @@ enum ShortcutAction {
 #[derive(Default)]
 struct NotepadPool {
     available: Mutex<Vec<String>>,
+    replenish_pending: AtomicBool,
 }
 
 impl NotepadPool {
@@ -594,6 +595,14 @@ impl NotepadPool {
             .lock()
             .map(|a| a.len() < NOTEPAD_POOL_CAPACITY)
             .unwrap_or(false)
+    }
+
+    fn try_begin_replenish(&self) -> bool {
+        !self.replenish_pending.swap(true, Ordering::SeqCst)
+    }
+
+    fn finish_replenish(&self) {
+        self.replenish_pending.store(false, Ordering::SeqCst);
     }
 }
 
@@ -1632,20 +1641,41 @@ fn should_save_surface_size_before_close(label: &str) -> bool {
 }
 
 fn schedule_notepad_prewarm(app: &AppHandle) {
-    for i in 0..NOTEPAD_POOL_CAPACITY {
-        let delay = 800 + i as u64 * 400;
-        schedule_notepad_replenish(app, delay);
-    }
+    schedule_notepad_replenish(app, 800);
 }
 
 fn schedule_notepad_replenish(app: &AppHandle, delay_ms: u64) {
+    let Some(pool) = app.try_state::<NotepadPool>() else {
+        return;
+    };
+    if !pool.is_below_capacity() {
+        return;
+    }
+    if !pool.try_begin_replenish() {
+        return;
+    }
+
     let handle = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         let handle_inner = handle.clone();
         let _ = handle.run_on_main_thread(move || {
-            if let Err(error) = prewarm_notepad(&handle_inner) {
-                eprintln!("failed to replenish notepad pool: {error}");
+            let succeeded = match prewarm_notepad(&handle_inner) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("failed to replenish notepad pool: {error}");
+                    false
+                }
+            };
+            let should_continue = if let Some(pool) = handle_inner.try_state::<NotepadPool>() {
+                pool.finish_replenish();
+                succeeded && pool.is_below_capacity()
+            } else {
+                false
+            };
+            if should_continue {
+                // 串行补齐池容量，避免并行预热产生多余隐藏窗口。
+                schedule_notepad_replenish(&handle_inner, 200);
             }
         });
     });
@@ -1688,7 +1718,18 @@ fn prewarm_notepad(app: &AppHandle) -> Result<(), AppError> {
     // 预热窗口在池中等待期间保持低内存档位，激活时恢复 Normal
     set_webview_memory_usage_level(&window, true);
 
-    pool.put(label);
+    if !pool.is_below_capacity() {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.close();
+        }
+        return Ok(());
+    }
+
+    if !pool.put(label.clone()) {
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.close();
+        }
+    }
 
     Ok(())
 }
@@ -2468,9 +2509,20 @@ pub fn stop_shortcut_recording(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     #[cfg(target_os = "windows")]
     keyboard_hook::stop();
 
-    let config = load_config()?;
-    if let Err(e) = install_global_shortcut_bindings(app, &config, false) {
-        eprintln!("failed to re-register global shortcuts after recording: {e}");
+    // 从 RuntimeState 重新注册快捷键，避免读取磁盘配置导致的竞态条件：
+    // config_save 可能在 stop_shortcut_recording 之后/同时运行，
+    // 如果 stop 时从磁盘读取了旧配置，会重新注册已被用户清除的快捷键。
+    if let Some(state) = app.try_state::<RuntimeState>() {
+        if let Ok(guard) = state.shortcut_bindings.lock() {
+            let bindings = guard.clone();
+            drop(guard);
+            if let Some(s) = &bindings.open_notepad {
+                let _ = app.global_shortcut().register(*s);
+            }
+            if let Some(s) = &bindings.toggle_visibility {
+                let _ = app.global_shortcut().register(*s);
+            }
+        }
     }
 
     Ok(())
@@ -2650,8 +2702,10 @@ mod tests {
             preview_line_height: 1.9,
             preview_paragraph_spacing: 0.0,
             preserve_blank_lines: false,
+            soft_line_breaks: false,
             surface_font_size: 14,
             tab_indent_size: 2,
+            tab_insert_spaces: false,
             external_file_auto_save: true,
             background_image_path: String::new(),
             background_fit: "cover".into(),
@@ -2752,8 +2806,10 @@ mod tests {
             preview_line_height: 1.9,
             preview_paragraph_spacing: 0.0,
             preserve_blank_lines: false,
+            soft_line_breaks: false,
             surface_font_size: 14,
             tab_indent_size: 2,
+            tab_insert_spaces: false,
             external_file_auto_save: true,
             background_image_path: String::new(),
             background_fit: "cover".into(),
@@ -2806,8 +2862,10 @@ mod tests {
             preview_line_height: 1.9,
             preview_paragraph_spacing: 0.0,
             preserve_blank_lines: false,
+            soft_line_breaks: false,
             surface_font_size: 16,
             tab_indent_size: 4,
+            tab_insert_spaces: true,
             external_file_auto_save: true,
             background_image_path: String::new(),
             background_fit: "cover".into(),

@@ -45,6 +45,51 @@ describe("MarkdownPreview", () => {
     expect(markup).not.toContain("margin-top:");
   });
 
+  test("renders KaTeX math with the installed katex package", () => {
+    const markup = renderToStaticMarkup(<MarkdownPreview content="$E=mc^2$" />);
+    expect(markup).toContain('class="katex"');
+    expect(markup).toContain("katex-html");
+  });
+
+  test("renders single line breaks as breaks only when enabled", () => {
+    const off = renderToStaticMarkup(<MarkdownPreview content={"第一行\n第二行"} />);
+    expect(off).not.toContain("<br");
+    const on = renderToStaticMarkup(<MarkdownPreview content={"第一行\n第二行"} softLineBreaks />);
+    expect(on).toContain("<br");
+  });
+
+  test("renders ==highlight== as a themed mark element", () => {
+    const markup = renderToStaticMarkup(<MarkdownPreview content="前 ==重点== 后" />);
+
+    expect(markup).toContain('<mark class="markdown-highlight">重点</mark>');
+  });
+
+  test("renders ==highlight== alongside raw <mark> in the HTML pipeline", () => {
+    const markup = renderToStaticMarkup(
+      <MarkdownPreview content={"==重点== 与 <mark>原生</mark>"} renderHtml />,
+    );
+
+    expect(markup).toContain('<mark class="markdown-highlight">重点</mark>');
+    expect(markup).toContain("<mark>原生</mark>");
+  });
+
+  test("keeps ==highlight== markers literal inside code blocks and comparison text", () => {
+    const codeMarkup = renderToStaticMarkup(<MarkdownPreview content={"```text\n==x==\n```"} />);
+    expect(codeMarkup).not.toContain("markdown-highlight");
+    expect(codeMarkup).toContain("==x==");
+
+    const compareMarkup = renderToStaticMarkup(<MarkdownPreview content="a == b" />);
+    expect(compareMarkup).not.toContain("markdown-highlight");
+    expect(compareMarkup).toContain("a == b");
+  });
+
+  test("keeps inline formatting inside ==highlight==", () => {
+    const markup = renderToStaticMarkup(<MarkdownPreview content="==重点 **加粗**==" />);
+    expect(markup).toContain('<mark class="markdown-highlight">');
+    expect(markup).toContain("<strong");
+    expect(markup).toContain("加粗");
+  });
+
   test("marks rendered Markdown content as selectable", () => {
     const markup = renderToStaticMarkup(<MarkdownPreview content="# 花笺\n\n正文" />);
 

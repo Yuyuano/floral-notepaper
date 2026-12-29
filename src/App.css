@@ -773,6 +773,17 @@ input::placeholder {
 }
 
 /* ── GFM Alerts ── */
+/* ── Markdown 高亮（==text== 与 <mark>） ── */
+.markdown-highlight,
+.markdown-selectable mark {
+  padding: 0.05em 0.2em;
+  border-radius: 3px;
+  background: var(--color-bamboo-glow);
+  color: inherit;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .markdown-alert {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;

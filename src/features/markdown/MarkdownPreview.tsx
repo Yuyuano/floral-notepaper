@@ -7,18 +7,21 @@ import {
   useMemo,
   useRef,
 } from "react";
-import type { InputHTMLAttributes } from "react";
+import type { ImgHTMLAttributes, InputHTMLAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import rehypeSlug from "rehype-slug";
+import remarkBreaks from "remark-breaks";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Components, ExtraProps } from "react-markdown";
 import "katex/dist/katex.min.css";
 import rehypeParagraphSpacing from "./rehypeParagraphSpacing";
+import rehypeHighlight from "./rehypeHighlight";
 import rehypeTaskLists from "./rehypeTaskLists";
-import { resolveMarkdownImageSrc } from "./imageSrc";
+import { resolveExternalLocalImagePath, resolveMarkdownImageSrc } from "./imageSrc";
+import { readLocalImage } from "../images/api";
 import { classifyMarkdownLink, type FileLinkTarget } from "./linkTarget";
 import { htmlPlugins, remarkPlugins, remarkPluginsWithHtml } from "./markdownPlugins";
 import {
@@ -27,6 +30,41 @@ import {
   sourceLocationAttributes,
   type PreviewStructure,
 } from "./outline";
+
+// 同一路径的本地图片在一次会话内只读取一次
+const localImageDataUrlCache = new Map<string, string>();
+
+function LocalImage({
+  path,
+  alt,
+  ...props
+}: { path: string; alt: string } & ImgHTMLAttributes<HTMLImageElement>) {
+  const [dataUrl, setDataUrl] = useState<string | null>(
+    () => localImageDataUrlCache.get(path) ?? null,
+  );
+
+  useEffect(() => {
+    const cached = localImageDataUrlCache.get(path);
+    if (cached) {
+      setDataUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    setDataUrl(null);
+    readLocalImage(path)
+      .then((url) => {
+        localImageDataUrlCache.set(path, url);
+        if (!cancelled) setDataUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [path]);
+
+  if (!dataUrl) return null;
+  return <img src={dataUrl} alt={alt} loading="lazy" {...props} />;
+}
 
 // 与即时模式工具栏统一的图标（同 liveEditor/widgets.ts）。
 const COPY_SVG = (
@@ -199,12 +237,14 @@ interface MarkdownPreviewProps {
   lineHeight?: number;
   paragraphSpacing?: number;
   preserveBlankLines?: boolean;
+  softLineBreaks?: boolean;
   renderHtml?: boolean;
   /** When false, code blocks scroll horizontally instead of wrapping (default: wrap). */
   codeWrap?: boolean;
   /** Show line numbers in fenced code blocks (default: off). */
   codeBlockLineNumbers?: boolean;
   imageBaseDir?: string;
+  externalFileDir?: string;
   onContentChange?: (content: string) => void;
   // 点击指向本地文件的链接（相对/绝对路径、file:// URL）时回调，由宿主决定如何打开
   onOpenFileLink?: (target: FileLinkTarget) => void;
@@ -228,7 +268,13 @@ const urlTransform = (url: string, key: string): string => {
   return defaultUrlTransform(url);
 };
 type RehypePlugins = NonNullable<Parameters<typeof Markdown>[0]["rehypePlugins"]>;
-const rehypePluginsDefault: RehypePlugins = [rehypeKatex, rehypeSlug, rehypeTaskLists];
+type RemarkPlugins = NonNullable<Parameters<typeof Markdown>[0]["remarkPlugins"]>;
+const rehypePluginsDefault: RehypePlugins = [
+  rehypeHighlight,
+  rehypeKatex,
+  rehypeSlug,
+  rehypeTaskLists,
+];
 const rehypePluginsWithHtml: RehypePlugins = [...htmlPlugins, ...rehypePluginsDefault];
 const rehypePluginsWithLocations: RehypePlugins = [rehypeSourceLocations, ...rehypePluginsDefault];
 const rehypeHtmlWithLocations: RehypePlugins = [...htmlPlugins, ...rehypePluginsWithLocations];
@@ -557,10 +603,12 @@ export function MarkdownPreview({
   lineHeight = 1.9,
   paragraphSpacing = 0,
   preserveBlankLines = false,
+  softLineBreaks = false,
   renderHtml = false,
   codeWrap = true,
   codeBlockLineNumbers = false,
   imageBaseDir,
+  externalFileDir,
   onContentChange,
   onOpenFileLink,
   onStructureChange,
@@ -589,6 +637,10 @@ export function MarkdownPreview({
     if (!paragraphSpacing && !preserveBlankLines) return base;
     return [...base, [rehypeParagraphSpacing, paragraphSpacing, preserveBlankLines]];
   }, [onStructureChange, renderHtml, paragraphSpacing, preserveBlankLines]);
+  const remarkPluginsForContent = useMemo<RemarkPlugins>(() => {
+    const base = renderHtml ? remarkPluginsWithHtml : remarkPlugins;
+    return softLineBreaks ? [...base, remarkBreaks] : base;
+  }, [renderHtml, softLineBreaks]);
   const components = useMemo<Components>(
     () => ({
       ...staticComponents,
@@ -613,14 +665,36 @@ export function MarkdownPreview({
           {children}
         </a>
       ),
-      img: ({ src, alt, ...props }) => {
+      img: ({ src, alt, width, height, ...props }) => {
+        // 带显式 width/height 的图片（多为文档里手写的 <img> 小图标）保持原尺寸内联显示；
+        // 没有指定尺寸的（普通 ![]() 贴图）沿用整块居中的默认样式
+        const hasExplicitSize = width != null || height != null;
+        const sizeClassName = hasExplicitSize
+          ? "inline-block align-middle"
+          : "w-[50%] rounded my-2 mx-auto block";
+
+        const localPath = resolveExternalLocalImagePath(src, externalFileDir);
+        if (localPath) {
+          return (
+            <LocalImage
+              path={localPath}
+              alt={alt ?? ""}
+              width={width}
+              height={height}
+              className={sizeClassName}
+              {...props}
+            />
+          );
+        }
         const resolvedSrc = resolveMarkdownImageSrc(src, imageBaseDir, convertFileSrc);
         return (
           <img
             src={resolvedSrc}
             alt={alt ?? ""}
+            width={width}
+            height={height}
             loading="lazy"
-            className="w-[50%] rounded my-2 mx-auto block"
+            className={sizeClassName}
             {...props}
           />
         );
@@ -650,7 +724,7 @@ export function MarkdownPreview({
         );
       },
     }),
-    [imageBaseDir, codeWrap, codeBlockLineNumbers, onOpenFileLink],
+    [imageBaseDir, externalFileDir, codeWrap, codeBlockLineNumbers, onOpenFileLink],
   );
   return (
     <TaskListContext.Provider
@@ -691,7 +765,7 @@ export function MarkdownPreview({
             </div>
           ) : (
             <Markdown
-              remarkPlugins={renderHtml ? remarkPluginsWithHtml : remarkPlugins}
+              remarkPlugins={remarkPluginsForContent}
               urlTransform={urlTransform}
               rehypePlugins={rehypePluginsForContent}
               components={components}

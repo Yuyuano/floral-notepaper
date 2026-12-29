@@ -53,10 +53,14 @@ pub struct AppConfig {
     pub preview_paragraph_spacing: f64,
     #[serde(default)]
     pub preserve_blank_lines: bool,
+    #[serde(default)]
+    pub soft_line_breaks: bool,
     #[serde(default = "default_surface_font_size")]
     pub surface_font_size: u32,
     #[serde(default = "default_tab_indent_size")]
     pub tab_indent_size: u32,
+    #[serde(default)]
+    pub tab_insert_spaces: bool,
     #[serde(default = "default_external_file_auto_save")]
     pub external_file_auto_save: bool,
     #[serde(default)]
@@ -1241,8 +1245,10 @@ impl NoteStore {
             preview_line_height: default_preview_line_height(),
             preview_paragraph_spacing: 0.0,
             preserve_blank_lines: false,
+            soft_line_breaks: false,
             surface_font_size: default_surface_font_size(),
             tab_indent_size: default_tab_indent_size(),
+            tab_insert_spaces: false,
             external_file_auto_save: default_external_file_auto_save(),
             background_image_path: String::new(),
             background_fit: default_background_fit(),
@@ -2321,8 +2327,10 @@ mod tests {
             preview_line_height: 1.6,
             preview_paragraph_spacing: 1.0,
             preserve_blank_lines: true,
+            soft_line_breaks: true,
             surface_font_size: 16,
             tab_indent_size: 2,
+            tab_insert_spaces: true,
             external_file_auto_save: true,
             background_image_path: String::new(),
             background_fit: "cover".into(),

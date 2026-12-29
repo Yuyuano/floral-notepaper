@@ -22,8 +22,10 @@ export interface AppConfig {
   previewLineHeight: number;
   previewParagraphSpacing: number;
   preserveBlankLines: boolean;
+  softLineBreaks: boolean;
   surfaceFontSize: number;
   tabIndentSize: number;
+  tabInsertSpaces: boolean;
   externalFileAutoSave: boolean;
   rememberSurfaceSize: boolean;
   tileCtrlClose: boolean;
